@@ -226,6 +226,7 @@ article {
   overflow-wrap: anywhere;
 }
 .result {
+  scroll-margin-bottom: 110px;
   padding: 18px;
   background: linear-gradient(120deg, var(--lavender), #f8f8ff);
   border: 1px solid var(--pale);
@@ -378,7 +379,7 @@ input:focus-visible {
     margin-bottom: 12px;
   }
   .match-ball {
-    right: -7%;
+    right: -4%;
     width: 43%;
   }
   footer button {

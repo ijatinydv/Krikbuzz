@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, Mic, Sparkles, CheckCircle2 } from "lucide-react";
 import { path, request } from "./useMatch";
 type Result = {
@@ -20,6 +20,10 @@ export default function Ask({ ai, voice }: Props) {
     [answer, set] = useState<Result>(),
     [asked, remember] = useState(""),
     [error, fail] = useState("");
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (answer) card.current?.scrollIntoView({ block: "nearest" });
+  }, [answer]);
   async function submit() {
     if (!text.trim() || busy) return;
     remember(text);
@@ -95,7 +99,7 @@ export default function Ask({ ai, voice }: Props) {
         {busy && "Checking the scorecard…"}
         {error}
         {answer && proof && (
-          <div className="result">
+          <div className="result" ref={card}>
             <small>
               <CheckCircle2 />{" "}
               {answer.source === "novita"

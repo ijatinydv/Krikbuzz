@@ -35,7 +35,32 @@ try {
   await page.getByText("Who is the top scorer?").click();
   await page.getByLabel("Send question").click();
   await page.getByText(/Delivery #/).waitFor();
+  if (process.env.CHECK_NOVITA === "1") {
+    await page.getByText("DeepSeek · Novita").waitFor();
+    const result = await page.locator(".result").boundingBox();
+    const nav = await page.locator("footer").boundingBox();
+    assert.ok(
+      result.y + result.height <= nav.y,
+      "Answer hidden behind navigation",
+    );
+    await page.screenshot({ path: "test-results/answer.png" });
+  }
+  if (process.env.CHECK_DEMO_FAN === "1") {
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page
+      .locator("dialog input[name=email]")
+      .fill("viewer@krikbuzz.example");
+    await page.locator("dialog input[name=password]").fill("StadiumDemo24!");
+    await page.getByText("Continue", { exact: true }).click();
+    await page.getByRole("button", { name: "Demo Fan" }).waitFor();
+    await page.locator("footer").getByText("Chat").click();
+    await page.getByLabel("Chat message").waitFor();
+    await page.locator("footer").getByText("Predict").click();
+    await page.locator(".options").waitFor();
+  }
   await page.locator("footer").getByText("Match").click();
+  if (process.env.CHECK_NOVITA === "1")
+    await page.locator(".ai-star").first().waitFor();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await context.setOffline(true);
   await page.locator(".live").filter({ hasText: "OFFLINE" }).waitFor();
