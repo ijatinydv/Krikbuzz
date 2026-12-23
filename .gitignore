@@ -5,3 +5,6 @@ data/
 *.sqlite*
 *.log
 test-results/
+.next/
+*.tsbuildinfo
+next-env.d.ts
