@@ -100,6 +100,8 @@ async function enrich(b: Ball) {
             db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
         });
     }
+  // Local preview only. A production server always enriches every ball.
+  if (process.argv.includes("--preview") && offsets.size === 0) return;
   const [generated, summary] = await Promise.all([
     generate(b),
     b.state.ended ? highlights(b) : undefined,

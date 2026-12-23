@@ -10,6 +10,10 @@
     "test": "node --test test/*.test.ts",
     "load": "node scripts/load.mjs",
     "browser": "node scripts/browser.mjs",
+    "verify:ai": "node --env-file-if-exists=.env scripts/verify-ai.ts",
+    "check:history": "node scripts/check-history.mjs",
+    "demo:fan": "node --env-file-if-exists=.env scripts/demo-fan.ts",
+    "preview": "node --env-file-if-exists=.env server/index.ts --preview",
     "admin": "node --env-file-if-exists=.env scripts/admin.ts"
   },
   "keywords": [],
