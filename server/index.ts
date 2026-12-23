@@ -1,4 +1,3 @@
-import next from "next";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
@@ -10,9 +9,14 @@ import { describe, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
-const app = next({ dev: process.argv.includes("--dev"), port });
-await app.prepare();
-const handle = app.getRequestHandler();
+const app = process.argv.includes("--api-only")
+  ? null
+  : (await import("next")).default({
+      dev: process.argv.includes("--dev"),
+      port,
+    });
+await app?.prepare();
+const handle = app?.getRequestHandler();
 const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const offsets = new Map<WebSocket, number>();
 function send(ws: WebSocket, data: string) {
@@ -129,7 +133,11 @@ if (pub)
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
-    if (!url.pathname.startsWith("/api/")) return await handle(req, res);
+    if (!url.pathname.startsWith("/api/")) {
+      if (handle) return await handle(req, res);
+      res.writeHead(404).end();
+      return;
+    }
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "no-store");
     res.end(JSON.stringify(await api(req, url, announce, simulate)));
@@ -150,7 +158,9 @@ server.on("upgrade", (req, socket, head) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     if (url.pathname !== "/ws")
-      return void app.getUpgradeHandler()(req, socket, head);
+      return app
+        ? void app.getUpgradeHandler()(req, socket, head)
+        : socket.destroy();
     const n = cursor(url);
     if (url.searchParams.get("matchId") !== "demo" || n > (last()?.seq || 0))
       return socket.destroy();
