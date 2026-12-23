@@ -2,13 +2,10 @@
 import { useEffect, useState, useRef } from "react";
 import {
   Activity,
-  ArrowRight,
   Bell,
   ChartNoAxesColumn,
   Check,
-  ChevronRight,
   MessageCircle,
-  Mic,
   Radio,
   Send,
   Sparkles,
@@ -18,6 +15,9 @@ import {
   Target,
 } from "lucide-react";
 import { path, request, useMatch, type Session } from "./useMatch";
+import Ask from "./Ask";
+import MatchBall from "./MatchBall";
+import { Crease } from "./Crease";
 import Stadium from "./Stadium";
 import { buckets, type Ball } from "../server/cricket";
 
@@ -56,8 +56,6 @@ export default function Home() {
     [session, login] = useState<Session | null>(null),
     [signup, register] = useState(false),
     [note, notify] = useState(""),
-    [question, type] = useState(""),
-    [answer, reply] = useState(""),
     [pick, save] = useState(""),
     [filter, filterBy] = useState("All"),
     [alerts, enable] = useState(false);
@@ -208,8 +206,13 @@ export default function Home() {
           <section className={area === 0 ? "" : "away"}>
             <article className="hero">
               <Stadium />
+              <MatchBall />
               <div className="line">
-                <strong className="live">● {status.toUpperCase()}</strong>
+                <strong
+                  className={"live " + (status === "Live" ? "" : "delayed")}
+                >
+                  ● {status.toUpperCase()}
+                </strong>
                 <span>{india ? "1st" : "2nd"} innings · 20 overs</span>
               </div>
               <div className="teams" aria-live="polite" aria-atomic="true">
@@ -265,8 +268,9 @@ export default function Home() {
                 </b>
               </div>
             </article>
+            <Crease ball={b} balls={balls} />
             {missed.length > 0 && (
-              <article role="status">
+              <article role="status" className="recap">
                 <button
                   className="right"
                   onClick={() => report([])}
@@ -311,19 +315,32 @@ export default function Home() {
                       </button>
                     ))}
                     <small className="right">
-                      {ai ? "AI assisted" : "Local commentary"}
+                      {feed.some((a) => a.assisted)
+                        ? "AI assisted"
+                        : "Live commentary"}
                     </small>
                   </div>
                   {!feed.length && <p>No {filter.toLowerCase()} yet.</p>}
                   {feed.map((a) => (
-                    <div key={a.seq} className="delivery">
+                    <div
+                      key={a.seq}
+                      className={
+                        "delivery " + (a.result === "W" ? "wicket" : "")
+                      }
+                    >
                       <small>
                         {a.over - 1}.{a.delivery}
                       </small>
                       <Mark b={a} />
                       <div>
                         <b>
-                          {a.bowler} to {a.batter}
+                          {a.bowler} to {a.batter}{" "}
+                          {a.assisted && (
+                            <Sparkles
+                              aria-label="DeepSeek commentary"
+                              className="ai-star"
+                            />
+                          )}
                         </b>
                         <p>
                           {a.commentary.replace(
@@ -384,7 +401,14 @@ export default function Home() {
                         </table>
                       ),
                   )}
-                  {highlights && <p>Last innings · {highlights.join(" · ")}</p>}
+                  {highlights && (
+                    <div className="recap">
+                      <h3>Last innings</h3>
+                      {highlights.map((h) => (
+                        <p key={h}>{h}</p>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
               {tab === 2 && (
@@ -403,62 +427,20 @@ export default function Home() {
                   )}
                 </>
               )}
-              {tab === 3 && (
-                <>
-                  <h3>
-                    <Sparkles />
-                    Ask the match
-                  </h3>
-                  <p>
-                    {ai ? "Model assisted" : "Local answers"} · Based on
-                    recorded deliveries
-                  </p>
-                  {[
-                    "Who is the top scorer?",
-                    "What is the run rate?",
-                    "Target?",
-                  ].map((t) => (
-                    <button className="suggest" key={t} onClick={() => type(t)}>
-                      {t}
-                      <ChevronRight />
-                    </button>
-                  ))}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      reply("Checking…");
-                      void run(async () => {
-                        const a = await request(path + "ask", { question });
-                        reply(a.answer + " · Delivery #" + a.seq);
-                      }).finally(() =>
-                        reply((v) => (v === "Checking…" ? "Please retry." : v)),
-                      );
-                    }}
-                  >
-                    <input
-                      required
-                      aria-label="Question"
-                      placeholder="Ask a question…"
-                      value={question}
-                      onChange={(e) => type(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      aria-label="Voice question"
-                      onClick={() => voice(type, notify)}
-                    >
-                      <Mic />
-                    </button>
-                    <button className="primary" aria-label="Send question">
-                      <ArrowRight />
-                    </button>
-                  </form>
-                  <p role="status">{answer}</p>
-                </>
-              )}
+              <div hidden={tab !== 3}>
+                <Ask ai={ai} voice={(set) => voice(set, notify)} />
+              </div>
             </article>
           </section>
           <aside className={area ? "" : "away"}>
+            <div className="pinned-score">
+              <b>
+                {india ? "IND" : "AUS"} {s.runs}/{s.wickets} ({s.overs})
+              </b>
+              <span>
+                {status} · Over {b.over}
+              </span>
+            </div>
             <article className={"predict " + (area === 2 ? "away" : "")}>
               <h3>
                 <Target />
@@ -523,15 +505,22 @@ export default function Home() {
                 {messages.length ? (
                   [...messages].reverse().map((m) => (
                     <div key={m.id}>
-                      <strong>{m.name}</strong> {m.text}
+                      <span className="avatar" aria-hidden>
+                        {m.name.charAt(0).toUpperCase()}
+                      </span>
+                      <div>
+                        <strong>{m.name}</strong>
+                        <br />
+                        {m.text}
+                      </div>
                     </div>
                   ))
                 ) : (
-                  <center>
+                  <div className="chat-empty">
                     <MessageCircle />
                     <b>Start the conversation</b>
                     <small>Share your take on the match.</small>
-                  </center>
+                  </div>
                 )}
               </div>
               <form
@@ -571,7 +560,9 @@ export default function Home() {
                 area ? area === i : i === (tab === 3 ? 3 : tab === 2 ? 4 : 0)
               }
               onClick={() =>
-                i === 1 || i === 2 ? show(i) : open(i === 4 ? 2 : i)
+                i === 1 || i === 2
+                  ? (show(i), window.scrollTo(0, 0))
+                  : open(i === 4 ? 2 : i)
               }
             >
               <Icon />
