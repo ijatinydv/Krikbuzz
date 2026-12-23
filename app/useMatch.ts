@@ -15,6 +15,7 @@ type Snapshot = {
 export async function request(endpoint: string, body?: unknown) {
   const token = JSON.parse(localStorage.session || "null")?.token;
   const r = await fetch(endpoint, {
+    signal: AbortSignal.timeout(12000),
     method: body ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
@@ -37,6 +38,8 @@ export function useMatch() {
   const [missed, report] = useState<Ball[]>([]);
   useEffect(() => {
     let done = false,
+      connecting = false,
+      lastSeen = Date.now(),
       socket: WebSocket | undefined,
       timer: number,
       seq = 0,
@@ -58,10 +61,13 @@ export function useMatch() {
         .catch(console.warn);
     function retry() {
       if (done) return;
+      clearTimeout(timer);
       change("Offline");
       timer = window.setTimeout(connect, 1600);
     }
     async function connect() {
+      if (done || connecting || (socket && socket.readyState < 2)) return;
+      connecting = true;
       try {
         const fresh: Snapshot = await request(path + "snapshot");
         if (done) return;
@@ -78,9 +84,16 @@ export function useMatch() {
             "/ws?matchId=demo&since=" +
             seq,
         ));
-        ws.onopen = () => change(seq < latest ? "Syncing" : "Live");
-        ws.onclose = retry;
+        ws.onopen = () => {
+          lastSeen = Date.now();
+          change(seq < latest ? "Syncing" : "Live");
+        };
+        ws.onclose = () => {
+          if (ws === socket) retry();
+        };
         ws.onmessage = (e) => {
+          if (ws !== socket || done) return;
+          lastSeen = Date.now();
           const m = JSON.parse(e.data);
           if (m.type === "ball") {
             if (m.seq <= seq) return;
@@ -113,6 +126,8 @@ export function useMatch() {
         };
       } catch {
         retry();
+      } finally {
+        connecting = false;
       }
     }
     void connect();
@@ -124,21 +139,12 @@ export function useMatch() {
     window.addEventListener("offline", offline);
     window.addEventListener("online", online);
     const watchdog = setInterval(() => {
-      if (socket?.readyState === 1 && Date.now() - Number(socketLast) > 10000)
+      if (socket?.readyState === 1 && Date.now() - lastSeen > 10000)
         socket.close();
     }, 3000);
-    let socketLast = Date.now(),
-      previous = 0;
-    const check = setInterval(() => {
-      if (seq !== previous) {
-        previous = seq;
-        socketLast = Date.now();
-      }
-    }, 1000);
     return () => {
       done = true;
       clearTimeout(timer);
-      clearInterval(check);
       clearInterval(watchdog);
       socket?.close();
       window.removeEventListener("offline", offline);
