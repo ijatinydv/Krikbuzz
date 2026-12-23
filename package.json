@@ -1,14 +1,38 @@
 {
   "name": "india-ai-open",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Simulated T20 match centre with ordered WebSocket replay",
   "scripts": {
-    "test": "node --test",
-    "start": "node --env-file-if-exists=.env server/index.js"
+    "dev": "node --env-file-if-exists=.env server/index.ts --dev",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "build": "next build",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "load": "node scripts/load.mjs",
+    "browser": "node scripts/browser.mjs",
+    "admin": "node --env-file-if-exists=.env scripts/admin.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "module"
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/web-push": "3.6.4",
+    "@types/ws": "8.18.2",
+    "lucide-react": "1.96.0",
+    "next": "16.5.3",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "redis": "6.4.0",
+    "typescript": "5.9.3",
+    "web-push": "4.0.0",
+    "ws": "8.23.4"
+  }
 }
