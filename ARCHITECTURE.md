@@ -1,5 +1,52 @@
 # Krikbuzz Live
 
+## Components
+
+```mermaid
+flowchart LR
+  UI[Next.js client and service worker] <-->|HTTP and WebSocket| Hub[Node server]
+  Hub -->|transactions and replay| DB[(SQLite WAL)]
+  Sim[Simulator] -->|commit| DB
+  Sim -->|after commit| Hub
+  Hub <-->|optional| Redis[(Redis Pub/Sub)]
+  Redis <--> Peer[Second Node process]
+  Peer --> DB
+  Hub --> AI[Constrained AI adapter]
+  AI --> Model[Novita DeepSeek]
+  Hub --> Push[Web Push]
+```
+
+## Data model
+
+| Table | Keys and purpose |
+| --- | --- |
+| users | id, unique email, display name, salted password hash and server role |
+| sessions | token digest, uid pointing to users.id, expiry timestamp |
+| balls | seq primary key, game, innings, over, timestamp and JSON delivery with full post-ball state |
+| picks | composite primary key of uid, game, innings and over. Bucket and nullable points |
+| chat | id, uid, text and timestamp. One room for demo |
+| pushes | endpoint primary key and subscription JSON |
+
+The application relates users to sessions, picks and messages by uid. One public match room keeps a continuous event log across game resets. A second public match would require a match key on events, picks and chat. Full snapshots simplify replay and evidence at the cost of repeated player data.
+
+## Wire contract
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | /api/health | status ok |
+| POST | /api/auth/signup | email, password, name → token and user |
+| POST | /api/auth/login | email, password → token and user |
+| GET | /api/matches | Includes demo and latest delivery |
+| GET | /api/matches/:id/balls?since=<seq> | balls strictly after seq |
+| WS | /ws?matchId=<id>&since=<seq> | type ball with increasing integer seq, plus commentary, chat and board updates |
+| POST | /api/matches/:id/predictions | innings, over, bucket. Optional game prevents stale picks across resets |
+| GET | /api/matches/:id/leaderboard | leaderboard by cumulative points |
+| POST | /api/matches/:id/chat | text. Blocked content returns 422, over limit 429 |
+| POST | /api/matches/:id/ask | question → answer with evidence and source |
+| POST | /api/matches/:id/simulate | Admin only |
+
+Use demo for :id. Fan writes use a Bearer token, except public questions. Helper routes provide GET snapshot, GET chat and POST push under the same match prefix. Existing names are preserved. The supplied challenge did not specify additional named LLM tools.
+
 ## One simulated match
 
 The public match ID is always `demo`. India bats first. Each T20 gets a game number, two innings and one-based over numbers. Display labels use completed overs and the next legal ball position. Wides and no-balls add one run without moving the legal counter. The next legal delivery after a no-ball is protected. The simulator models simple dismissals and excludes run-outs, byes and runs off no-balls.
