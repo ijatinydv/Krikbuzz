@@ -1,5 +1,6 @@
 import "@fontsource-variable/dm-sans";
 import "./style.css";
+import "./match.css";
 export const metadata = {
   title: "Krikbuzz Live · India vs Australia",
   description:
@@ -13,4 +14,3 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     </html>
   );
 }
-import "./match.css";

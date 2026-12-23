@@ -401,10 +401,32 @@ input:focus-visible {
   .delivery:first-of-type,
   .result,
   .recap,
-  .messages > div:first-child {
+  .messages > div:first-child:not(.chat-empty) {
     animation: enter 0.23s ease-out;
   }
   .histogram i {
     transition: height 0.3s ease;
+  }
+}
+.reactions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.reactions button {
+  border: 1px solid var(--line);
+  font-size: 20px;
+  min-width: 43px;
+  padding: 7px;
+}
+.panel {
+  scroll-margin-top: 12px;
+}
+@media (max-width: 799px) {
+  .chat .messages {
+    height: clamp(190px, 39dvh, 420px);
+  }
+  .tabs {
+    scrollbar-width: none;
   }
 }

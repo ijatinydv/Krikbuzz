@@ -90,7 +90,12 @@ export default function Home() {
   function open(t: number) {
     show(0);
     choose(t);
-    if (innerWidth < 800) window.scrollTo(0, 0);
+    if (innerWidth < 800)
+      requestAnimationFrame(() => {
+        if (t === 0) window.scrollTo(0, 0);
+        else
+          document.querySelector(".panel")?.scrollIntoView({ block: "start" });
+      });
   }
   const b = balls.at(-1);
   if (!b)
@@ -108,6 +113,7 @@ export default function Home() {
   const over = balls.filter(
     (a) => a.game === b.game && a.innings === b.innings && a.over === b.over,
   );
+  const overRuns = over.reduce((n, x) => n + x.runs, 0);
   const rollover = s.ended || b.over === 20;
   const upcoming = rollover ? 1 : b.over + 1;
   const game = b.game + (rollover && !india ? 1 : 0);
@@ -116,6 +122,7 @@ export default function Home() {
   const selected = pick.startsWith(prefix) ? pick.slice(prefix.length) : "";
   const highlights = balls.findLast((a) => a.summary)?.summary;
   const feed = balls
+    .filter((x) => x.game === b.game && x.innings === b.innings)
     .filter(
       (a) =>
         filter === "All" ||
@@ -264,7 +271,7 @@ export default function Home() {
                   ),
                 )}
                 <b className="right">
-                  {over.reduce((a, x) => a + x.runs, 0)} runs
+                  {overRuns} {overRuns === 1 ? "run" : "runs"}
                 </b>
               </div>
             </article>
@@ -296,7 +303,7 @@ export default function Home() {
                   <button
                     key={t}
                     aria-pressed={tab === i}
-                    onClick={() => choose(i)}
+                    onClick={() => open(i)}
                   >
                     {t}
                   </button>
@@ -519,7 +526,30 @@ export default function Home() {
                   <div className="chat-empty">
                     <MessageCircle />
                     <b>Start the conversation</b>
-                    <small>Share your take on the match.</small>
+                    <small>Tap a reaction to add it to your message.</small>
+                    <div className="reactions">
+                      {["👏", "🔥", "🏏", "😮"].map((emoji, i) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          aria-label={
+                            ["Applause", "Fire", "Cricket", "Surprise"][i]
+                          }
+                          onClick={() => {
+                            const input =
+                              document.querySelector<HTMLInputElement>(
+                                ".chat input",
+                              );
+                            if (input) {
+                              input.value += emoji;
+                              input.focus();
+                            }
+                          }}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
