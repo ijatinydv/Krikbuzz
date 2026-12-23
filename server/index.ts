@@ -1,8 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { createClient } from "redis";
-import push from "web-push";
+import * as push from "web-push";
 import { api, cursor } from "./api.ts";
 import { tick, last, since, db, board } from "./store.ts";
 import { describe, highlights } from "./ai.ts";
@@ -58,7 +57,10 @@ function broadcast(event: { type?: string; seq?: number }) {
 }
 const id = randomUUID();
 const pub = env.REDIS_URL
-  ? createClient({ url: env.REDIS_URL, disableOfflineQueue: true })
+  ? (await import("redis")).createClient({
+      url: env.REDIS_URL,
+      disableOfflineQueue: true,
+    })
   : null;
 if (pub) {
   const sub = pub.duplicate();
