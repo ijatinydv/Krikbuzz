@@ -86,11 +86,11 @@ export async function ask(question: string, b: Ball) {
         top.runs +
         " runs off " +
         top.balls +
-        " balls, including " +
+        (top.balls === 1 ? " ball." : " balls.") +
+        " Fours: " +
         top.fours +
-        " fours and " +
-        top.sixes +
-        " sixes.",
+        " · Sixes: " +
+        top.sixes,
     score:
       (s.innings === 1 ? "India" : "Australia") +
       " are " +

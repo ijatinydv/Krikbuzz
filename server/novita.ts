@@ -17,6 +17,7 @@ export async function complete(task: string, data: unknown) {
       },
       body: JSON.stringify({
         model,
+        thinking: { type: "disabled" },
         max_tokens: 128,
         temperature: 0,
         messages: [
