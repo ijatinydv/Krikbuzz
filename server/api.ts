@@ -133,16 +133,23 @@ export async function api(
         over > 20
       )
         fail(400, "Invalid prediction");
+      const opening =
+        !prev.state.ended &&
+        prev.over === 20 &&
+        over === 1 &&
+        innings === (s.innings === 1 ? 2 : 1) &&
+        game === s.game + (s.innings === 2 ? 1 : 0);
       if (
-        (game != null && game !== s.game) ||
-        innings !== s.innings ||
-        over <= (prev.state.ended ? 0 : prev.over)
+        !opening &&
+        ((game != null && game !== s.game) ||
+          innings !== s.innings ||
+          over <= (prev.state.ended ? 0 : prev.over))
       )
         fail(409, "Over locked");
       if (
         !db
           .prepare("INSERT OR IGNORE INTO picks VALUES(?,?,?,?,?,NULL)")
-          .run(uid, s.game, innings, over, bucket).changes
+          .run(uid, opening ? game : s.game, innings, over, bucket).changes
       )
         fail(409, "Prediction already saved");
       return { innings, over, bucket };

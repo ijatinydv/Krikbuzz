@@ -662,3 +662,14 @@ footer {
     color: var(--accent);
   }
 }
+@media (max-width: 360px) {
+  .strip {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .strip .mark,
+  .empty {
+    width: 21px;
+    height: 21px;
+  }
+}

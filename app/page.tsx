@@ -110,8 +110,11 @@ export default function Home() {
   const over = balls.filter(
     (a) => a.game === b.game && a.innings === b.innings && a.over === b.over,
   );
-  const upcoming = b.over + 1;
-  const prefix = [session?.user.id, b.game, b.innings, upcoming, ""].join(":");
+  const rollover = s.ended || b.over === 20;
+  const upcoming = rollover ? 1 : b.over + 1;
+  const game = b.game + (rollover && !india ? 1 : 0);
+  const innings = rollover ? (india ? 2 : 1) : b.innings;
+  const prefix = [session?.user.id, game, innings, upcoming, ""].join(":");
   const selected = pick.startsWith(prefix) ? pick.slice(prefix.length) : "";
   const highlights = balls.findLast((a) => a.summary)?.summary;
   const feed = balls
@@ -159,7 +162,11 @@ export default function Home() {
             onClick={() =>
               guard() &&
               run(async () => {
-                if (!key || !("PushManager" in window))
+                if (
+                  !key ||
+                  !("PushManager" in window) ||
+                  process.env.NODE_ENV !== "production"
+                )
                   return notify(
                     "Wicket alerts require push configuration and a supported browser.",
                   );
@@ -203,10 +210,9 @@ export default function Home() {
               <Stadium />
               <div className="line">
                 <strong className="live">● {status.toUpperCase()}</strong>
-                <span>{india ? "1st" : "2nd"} innings</span>
-                <span className="right">20 overs</span>
+                <span>{india ? "1st" : "2nd"} innings · 20 overs</span>
               </div>
-              <div className="teams">
+              <div className="teams" aria-live="polite" aria-atomic="true">
                 <div>
                   <i className={india ? "flag in" : "flag au"} />
                   {india ? "IND" : "AUS"}{" "}
@@ -461,47 +467,49 @@ export default function Home() {
                   <Zap /> +10 pts
                 </small>
               </h3>
-              {upcoming > 20 || s.ended ? (
-                <p>Predictions reopen next innings.</p>
-              ) : (
-                <>
-                  <p>
-                    How many runs in <b>over {upcoming}</b>?
-                  </p>
-                  <div className="options">
-                    {buckets.map((bucket) => (
-                      <button
-                        key={bucket}
-                        disabled={!!selected || status !== "Live"}
-                        aria-pressed={selected === bucket}
-                        onClick={() =>
-                          guard() &&
-                          run(async () => {
-                            await request(path + "predictions", {
-                              game: b.game,
-                              innings: b.innings,
-                              over: upcoming,
-                              bucket,
-                            });
-                            localStorage.pick = prefix + bucket;
-                            save(prefix + bucket);
-                            notify("Prediction locked in");
-                          })
-                        }
-                      >
-                        {bucket}
-                      </button>
-                    ))}
-                  </div>
-                  <small>
-                    {selected
-                      ? "Saved · " + selected + " runs"
-                      : "Locks at the first ball of over " +
-                        upcoming +
-                        " · +3 for adjacent"}
-                  </small>
-                </>
-              )}
+              <>
+                <p>
+                  How many runs in <b>over {upcoming}</b>
+                  {rollover
+                    ? india
+                      ? " of the chase"
+                      : " of the next game"
+                    : ""}
+                  ?
+                </p>
+                <div className="options">
+                  {buckets.map((bucket) => (
+                    <button
+                      key={bucket}
+                      disabled={!!selected || status !== "Live"}
+                      aria-pressed={selected === bucket}
+                      onClick={() =>
+                        guard() &&
+                        run(async () => {
+                          await request(path + "predictions", {
+                            game,
+                            innings,
+                            over: upcoming,
+                            bucket,
+                          });
+                          localStorage.pick = prefix + bucket;
+                          save(prefix + bucket);
+                          notify("Prediction locked in");
+                        })
+                      }
+                    >
+                      {bucket}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  {selected
+                    ? "Saved · " + selected + " runs"
+                    : "Locks at the first ball of over " +
+                      upcoming +
+                      " · +3 for adjacent"}
+                </small>
+              </>
             </article>
             <article className={"chat " + (area === 1 ? "away" : "")}>
               <h3>

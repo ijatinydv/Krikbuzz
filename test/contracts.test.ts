@@ -25,7 +25,8 @@ async function call(path: string, body?: object) {
   );
 }
 const demo = "matches/demo/";
-test("full fan contract", async () => {
+test("full fan contract", async (t) => {
+  t.mock.method(Math, "random", () => 0);
   tick(true);
   assert.deepEqual(await call("health"), { status: "ok" });
   assert.equal((await call("matches"))[0].id, "demo");
@@ -64,4 +65,11 @@ test("full fan contract", async () => {
   );
   db.exec("UPDATE users SET role='admin'");
   await call(demo + "simulate", {});
+  while (last()!.over < 20) tick(true);
+  const opening = { game: 1, innings: 2, over: 1, bucket: "0-5" };
+  await call(demo + "predictions", opening);
+  while (last()!.innings === 1) tick(true);
+  await assert.rejects(call(demo + "predictions", opening), { status: 409 });
+  while (last()!.state.legal < 6) tick(true);
+  assert.equal(board()[0].points, 13);
 });
