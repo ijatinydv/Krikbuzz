@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import * as push from "web-push";
 import { api, cursor } from "./api.ts";
 import { tick, last, since, db, board } from "./store.ts";
-import { describe, highlights } from "./ai.ts";
+import { commentary as generate, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
@@ -100,16 +100,18 @@ async function enrich(b: Ball) {
             db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
         });
     }
-  const [commentary, summary] = await Promise.all([
-    describe(b),
+  const [generated, summary] = await Promise.all([
+    generate(b),
     b.state.ended ? highlights(b) : undefined,
   ]);
-  if (commentary === b.commentary && !summary) return;
+  if (!generated && !summary) return;
+  const commentary = generated ?? b.commentary,
+    assisted = Boolean(generated);
   db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
-    JSON.stringify({ ...b, commentary, summary }),
+    JSON.stringify({ ...b, commentary, summary, assisted }),
     b.seq,
   );
-  announce({ type: "commentary", seq: b.seq, commentary, summary });
+  announce({ type: "commentary", seq: b.seq, commentary, summary, assisted });
 }
 function simulate(force = true) {
   const b = tick(force);

@@ -28,6 +28,7 @@ export type Ball = ReturnType<typeof deliver> & {
   at: number;
   commentary: string;
   summary?: string[];
+  assisted?: boolean;
 };
 const teams = [
   "R Sharma,S Gill,V Kohli,S Yadav,R Pant,H Pandya,R Jadeja,A Patel,K Yadav,J Bumrah,A Singh",

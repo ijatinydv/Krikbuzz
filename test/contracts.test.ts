@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 process.env.DB_FILE = ":memory:";
-delete process.env.LLM_KEY;
+delete process.env.NOVITA_API_KEY;
 const { api } = await import("../server/api.ts");
 const { db, tick, last, since, board } = await import("../server/store.ts");
 let token = "";
@@ -57,7 +57,7 @@ test("full fan contract", async (t) => {
   });
   assert.match(
     (await call(demo + "ask", { question: "Who is the top scorer?" })).answer,
-    /runs/,
+    /No batter has scored yet/,
   );
   assert.match(
     (await call(demo + "ask", { question: "Predict 2035" })).answer,

@@ -115,7 +115,12 @@ export function useMatch() {
               ...d,
               balls: d.balls.map((b) =>
                 b.seq === m.seq
-                  ? { ...b, commentary: m.commentary, summary: m.summary }
+                  ? {
+                      ...b,
+                      commentary: m.commentary,
+                      summary: m.summary,
+                      assisted: m.assisted,
+                    }
                   : b,
               ),
             }));
