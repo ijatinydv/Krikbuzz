@@ -1,8 +1,12 @@
 import type { Ball } from "./cricket.ts";
 import { complete, configured } from "./openai.ts";
 export { configured };
-export function shouldEnrichBackground(connectedFans: number) {
-  return connectedFans > 0;
+export function shouldEnrichBackground(
+  connectedFans: number,
+  lastAt = 0,
+  now = Date.now(),
+) {
+  return connectedFans > 0 && now - lastAt >= 10_000;
 }
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(

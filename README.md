@@ -78,7 +78,7 @@ Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball facts | Picks one allowed phrase after the ball is already live, only while a fan is connected |
+| Commentary | Ball facts | Picks one allowed phrase after the ball is already live, only while a fan is connected, at most every 10 seconds |
 | Ask | Question text | Maps intent to stored stats and evidence when a user asks |
 | Chat | Message text | Allow or block after a local denylist when a user posts |
 | Recap | Verified innings facts | Chooses a lead highlight while a fan is connected; server writes the three facts |
@@ -103,4 +103,4 @@ Open http://localhost:3000. Use the custom Node entrypoint. `next dev` alone doe
 | `npm test` | Contract, scoring, replay and grounding tests |
 | `npm run load` | 50 WebSocket clients |
 
-`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary and recap call the model only while at least one fan is on the WebSocket. Ask and chat still call it when a user asks or posts. Without a key, commentary and Ask use local fallbacks.
+`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary and recap call the model only while at least one fan is on the WebSocket, and commentary at most every 10 seconds. Ask and chat still call it when a user asks or posts. Without a key, commentary and Ask use local fallbacks.

@@ -94,6 +94,7 @@ if (env.VAPID_PRIVATE && env.VAPID_PUBLIC)
     env.VAPID_PUBLIC,
     env.VAPID_PRIVATE,
   );
+let lastCommentaryAt = 0;
 async function enrich(b: Ball) {
   if (b.result === "W" && env.VAPID_PRIVATE)
     for (const row of db.prepare("SELECT * FROM pushes").all()) {
@@ -108,8 +109,15 @@ async function enrich(b: Ball) {
             db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
         });
     }
-  // Commentary and innings recap call the model only while a fan is watching.
-  if (!shouldEnrichBackground(offsets.size)) return;
+  // Commentary and innings recap call the model only while a fan is watching, at most every 10s.
+  if (
+    !shouldEnrichBackground(
+      offsets.size,
+      b.state.ended ? 0 : lastCommentaryAt,
+    )
+  )
+    return;
+  lastCommentaryAt = Date.now();
   const [generated, summary] = await Promise.all([
     generate(b),
     b.state.ended ? highlights(b) : undefined,
