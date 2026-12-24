@@ -1,90 +1,107 @@
 # Krikbuzz Live
 
-Follow a simulated India–Australia T20 on a phone or desktop. If the connection drops, the match continues. Reconnect to see missed runs, wickets and every delivery in order. All scores are simulated.
+A live cricket match centre for unreliable networks. A simulated India vs Australia T20 runs all day. If a fan drops offline, reconnecting replays every missed ball in order.
 
-## Setup
+- Live: https://krikbuzz-ndxl.onrender.com
+- Code: https://github.com/ijatinydv/Krikbuzz
+- Health: https://krikbuzz-ndxl.onrender.com/api/health
 
-Use Node 24.14+ on the Node 24 line. The built-in SQLite module can print an experimental warning. Install with `npm ci`. Copy [.env.example](.env.example) to .env if you need credentials. Preserve an existing .env.
+All scores are simulated. The public match id is `demo`.
+
+## Try it
+
+1. Open the live link. The score should move within a few seconds.
+2. Watch as a guest, or sign in to predict and chat.
+3. Turn the network off, wait for a few balls, then reconnect. Missed deliveries appear in order.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Fan | `viewer@krikbuzz.example` | `StadiumDemo24!` |
+
+This public fan has no admin rights. You can also create your own account. No public admin login is shared.
+
+## Architecture
+
+![Krikbuzz Live architecture](docs/architecture.png)
+
+One Node process serves the Next.js UI, HTTP API, WebSocket hub and ball simulator. SQLite stores users, sequenced balls, predictions and chat. GPT-6 Luna is used only for constrained choices. Redis is optional for a second instance.
+
+Details: [ARCHITECTURE.md](ARCHITECTURE.md)
+
+### How a reconnecting fan gets missed balls
+
+Every delivery is stored with an increasing integer `seq`. The client connects to `/ws?matchId=demo&since=<seq>`. The server sends every stored ball after that cursor, in order, then continues with live balls. The browser ignores duplicates and reconnects if a gap appears.
+
+### How Ask the match avoids invented stats
+
+The model only classifies the question into a known intent. The server computes the answer from the stored scorecard and returns the delivery `seq` as evidence. Historical or unsupported questions are refused.
+
+### What breaks first at 100,000 fans
+
+Outbound bandwidth and per-socket buffering. Each ball is a small JSON frame sent to every connected fan. The next step is compact deltas, match-partitioned WebSocket gateways, and Postgres instead of one SQLite file.
+
+## Required API
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/health` | `{ "status": "ok" }` |
+| POST | `/api/auth/signup` | `{ email, password, name }` → token and user |
+| POST | `/api/auth/login` | `{ email, password }` → token and user |
+| GET | `/api/matches` | Includes `demo` |
+| GET | `/api/matches/:id/balls?since=<seq>` | Balls after `seq` |
+| WS | `/ws?matchId=<id>&since=<seq>` | `{ "type": "ball", "seq": ... }` |
+| POST | `/api/matches/:id/predictions` | `{ innings, over, bucket }` with `0-5`, `6-10` or `11+` |
+| GET | `/api/matches/:id/leaderboard` | Points table |
+| POST | `/api/matches/:id/chat` | `{ text }`. Abuse `422`, rate limit `429` |
+| POST | `/api/matches/:id/ask` | `{ question }` → `{ "answer": "..." }` |
+| POST | `/api/matches/:id/simulate` | Admin only |
+
+Fan writes use `Authorization: Bearer <token>`. Signup always creates a `fan`. Roles are enforced on the server.
+
+## Features
+
+| Item | Status |
+| --- | --- |
+| M1 Auth and roles | Signup, login, fan/admin checks on the server |
+| M2 Live feed | Sequenced balls, legal-ball overs, run rate, looping demo |
+| M3 Realtime | WebSocket fan-out and ordered reconnect replay |
+| M4 Predictions | Next-over buckets, lock at over start, 10 / 3 / 0 scoring |
+| M5 Chat | Realtime chat, 5 messages / 10 s, AI moderation |
+| M6 AI | Per-ball commentary and grounded Ask the match |
+| M7 UI | Mobile-first layout, loading, empty and error states |
+| G1 Redis | Implemented, optional |
+| G2 Recap | Three factual innings highlights |
+| Bonus | Offline scorecard, voice Ask, wicket push when configured |
+
+## AI usage
+
+Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
+
+| Use | What the model sees | What the server does |
+| --- | --- | --- |
+| Commentary | Ball facts | Picks one allowed phrase after the ball is already live |
+| Ask | Question text | Maps intent to stored stats and evidence |
+| Chat | Message text | Allow or block after a local denylist |
+| Recap | Verified innings facts | Chooses a lead highlight; server writes the three facts |
+
+The model cannot write scores. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
+
+## Local setup
+
+Need Node 24.14+. Copy [.env.example](.env.example) to `.env`. Do not commit `.env`.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000. Use the custom Node entrypoint. `next dev` alone does not start the match server.
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Local development at http://localhost:3000 |
-| `npm run build` | Compile the production app and check types |
-| `npm run preview` | Run the built app locally. Skip background AI when no WebSocket viewers are connected |
-| `npm start` | Always-on production including AI for every delivery when configured |
-| `npm run demo:fan` | Create the optional public test account once on a fresh database |
+| `npm run dev` | Local development |
+| `npm start` | Production, including AI when the key is set |
+| `npm test` | Contract, scoring, replay and grounding tests |
+| `npm run load` | 50 WebSocket clients |
 
-Use the custom Node entrypoint. It serves Next.js and owns the API, /ws upgrade and simulator. Running only the Next CLI omits the match server.
-
-## Free Render deploy
-
-The live match server cannot run on Vercel. Use one Render Free web service for the whole app.
-
-1. Push this repository to GitHub.
-2. In Render, create a **Web Service** from that repo. Choose **Free**, region Singapore, Node.
-3. Build command: `npm ci && npm run build`. Start command: `npm start`. Health check: `/api/health`.
-4. Set `NODE_VERSION=24.14.1`, `NODE_ENV=production`, `SEED_DEMO_FAN=true`, and `DB_FILE=data/live.sqlite`.
-5. Add `OPENAI_API_KEY` as a secret. Optionally add the three VAPID keys for wicket alerts.
-6. Deploy, then open `/api/health` and confirm `{ "status": "ok" }`. The homepage must show a moving score.
-
-`render.yaml` matches those settings. Free Render sleeps after 15 idle minutes and wipes local SQLite on sleep, restart or redeploy. The server pings its own health URL every 8 minutes so the demo stays awake. Keep only this one free service in the workspace: an always-on month uses about 744 of the 750 free hours. Do not add a payment method if you want to stay at zero cost.
-
-## Test logins
-
-Viewing, catch-up and questions work as a guest. For independent predictions choose **Sign in → New here? Create account**. The optional shared test login works only after running the seed command against that environment.
-
-| Role | Email | Public demo password |
-| --- | --- | --- |
-| Fan | viewer@krikbuzz.example | StadiumDemo24! |
-
-This intentionally public fan has no special permissions. Shared users can collide on a prediction or rate limit. On boot, `SEED_DEMO_FAN=true` creates this account if it is missing and leaves an existing account unchanged. No public admin login is distributed. To test the admin route on your own instance, create a separate account and run `npm run admin -- your-email@example.com` for the verified operator.
-
-## Configuration and operation
-
-- OPENAI_API_KEY enables GPT-6 Luna. Keep it in server secrets or .env and restart after editing. Never give it a NEXT_PUBLIC prefix. Without a key the app uses deterministic commentary, a limited parser and a local chat filter.
-- PORT defaults to 3000. DB_FILE defaults to data/live.sqlite. Deploy on an always-on host with persistent writable storage. Forward HTTPS requests and WebSocket upgrades for /ws. Check /api/health and confirm the sequence in /api/matches advances. Keep it running through January 31.
-- Set REDIS_URL on both processes for Redis fan-out. Use different ports and the same local DB_FILE on one host. Independent SQLite files fork the simulation.
-- Generate a VAPID pair locally with `node -e "import('web-push').then(p=>console.log(p.generateVAPIDKeys()))"`. Set VAPID_PUBLIC, VAPID_PRIVATE and VAPID_CONTACT. Keep the private key out of Git. Sign in and tap the bell on HTTPS or localhost after a production build. Microphone recognition depends on browser support and permission.
-
-## Feature status
-
-| Requirement | Verification and limits |
-| --- | --- |
-| M1 auth and roles | Tested signup, login, ignored client role, admin-only simulation |
-| M2 simulator | SQLite replay across restarts, legal deliveries, extras, free hits and innings resets tested |
-| M3 realtime | Local 50-client test with ordered replay. Repeat against public hosting |
-| M4 predictions | Tested opening-over picks, duplicate protection, lock and settlement |
-| M5 chat | Five accepted messages per 10 seconds, 422 moderation, live provider classification of clean and abusive text |
-| M6 AI | OpenAI smoke test and mocked invalid-output tests. The server computes statistics |
-| M7 responsive UI | Fresh Chrome contexts at 320, 390, 820 and 1440 px. Manual screen-reader audit pending |
-| G1 Redis | Implemented. Two-instance deployment verification pending |
-| G2 innings summary | Three recorded facts with model-selected lead and deterministic fallback |
-| Bonuses | Offline scorecard reload tested. Voice and wicket push require real device verification |
-
-## AI usage log
-
-| Use | Model input and output | Controls |
-| --- | --- | --- |
-| Commentary | Ball data to one allowed phrase | Sent asynchronously after the ball. Names and score come from the event |
-| Ask the match | Question and permitted intents including current batting names | Exact intent mapped to the stored scorecard. Answers include delivery, innings and source |
-| Chat | Message text to allow or block | Local denylist first. Configured provider failures block posting |
-| Recap | Verified innings facts to lead highlight | Three distinct facts rendered by the server |
-| Development | Codex assisted with design, implementation, tests and documentation | Review source, reproduce checks and understand each decision before submission |
-
-Runtime uses `gpt-6-luna` on the [OpenAI Chat Completions API](https://developers.openai.com/api/docs/models/gpt-6-luna). Requests set `reasoning_effort` to `none` and cap completion tokens at 128. Standard GPT-6 Luna pricing is $0.10 per million input tokens and $0.50 per million output tokens. Questions and chat text may go to OpenAI. The application does not send account records or passwords to the model.
-
-Production can make roughly 36,000 commentary calls per day, plus questions, moderation and recaps. Check provider quotas and spending. An 8.5 second timeout prevents a stalled request from waiting indefinitely. The feed does not wait for the model.
-
-## Reproduce checks
-
-```sh
-npm run check
-npm test
-npm run check:history
-npm run verify:ai
-```
-
-The last command sends six synthetic requests to OpenAI and needs a funded key. The history check looks for common credential patterns, current local secret values and private filenames in reachable Git objects. It cannot prove that no other secrets exist.
-
-After a build, start the server and use a second terminal for `npm run browser` (Chrome) and `npm run load`. The browser check uses a fresh private context, asks a question, goes offline, reconnects and reloads the scorecard offline. Screenshots go to test-results. To check authorized hosting pass a base URL after `--`. Latency relies on synchronized clocks. See [architecture](ARCHITECTURE.md) for the data model and contract.
-
+`OPENAI_API_KEY` enables GPT-6 Luna. Without it, commentary and Ask use local fallbacks.

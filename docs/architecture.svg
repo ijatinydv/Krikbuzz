@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" role="img" aria-labelledby="title desc">
+  <title id="title">Krikbuzz Live architecture</title>
+  <desc id="desc">Fan clients connect to one Node server that owns the API, WebSocket hub, simulator, SQLite store and constrained GPT-6 Luna calls.</desc>
+  <rect width="1280" height="760" fill="#f6f7fb"/>
+  <text x="640" y="48" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#171932">Krikbuzz Live architecture</text>
+  <text x="640" y="78" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#666981">One Node process serves the UI, API, WebSocket hub and always-on demo match</text>
+
+  <rect x="470" y="108" width="340" height="88" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>
+  <text x="640" y="144" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">Fan client</text>
+  <text x="640" y="170" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Next.js PWA · mobile and desktop</text>
+
+  <line x1="640" y1="196" x2="640" y2="236" stroke="#5836e8" stroke-width="2"/>
+  <polygon points="640,244 634,232 646,232" fill="#5836e8"/>
+  <text x="656" y="224" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#5836e8">HTTP + /ws?since=seq</text>
+
+  <rect x="300" y="248" width="680" height="168" rx="18" fill="#ffffff" stroke="#171932" stroke-width="2"/>
+  <text x="640" y="280" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">Node server</text>
+  <rect x="324" y="300" width="196" height="92" rx="12" fill="#f3f0ff"/>
+  <text x="422" y="338" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">API</text>
+  <text x="422" y="362" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">auth, balls, picks,</text>
+  <text x="422" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">chat, ask, simulate</text>
+  <rect x="542" y="300" width="196" height="92" rx="12" fill="#f3f0ff"/>
+  <text x="640" y="338" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">WebSocket hub</text>
+  <text x="640" y="362" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">fan-out every ball</text>
+  <text x="640" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">replay missed seq</text>
+  <rect x="760" y="300" width="196" height="92" rx="12" fill="#f3f0ff"/>
+  <text x="858" y="338" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">Simulator</text>
+  <text x="858" y="362" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">demo match, ball</text>
+  <text x="858" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">about every 2.3 s</text>
+
+  <rect x="48" y="268" width="210" height="128" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>
+  <text x="153" y="318" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">SQLite</text>
+  <text x="153" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">users, balls, picks,</text>
+  <text x="153" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">chat, sessions</text>
+  <line x1="258" y1="332" x2="300" y2="332" stroke="#5836e8" stroke-width="2"/>
+  <polygon points="300,332 288,326 288,338" fill="#5836e8"/>
+  <polygon points="258,332 270,326 270,338" fill="#5836e8"/>
+
+  <rect x="1022" y="268" width="210" height="128" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>
+  <text x="1127" y="318" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">GPT-6 Luna</text>
+  <text x="1127" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">commentary, ask,</text>
+  <text x="1127" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">moderation, recap</text>
+  <line x1="980" y1="332" x2="1022" y2="332" stroke="#5836e8" stroke-width="2"/>
+  <polygon points="1022,332 1010,326 1010,338" fill="#5836e8"/>
+
+  <rect x="300" y="456" width="680" height="88" rx="16" fill="#ffffff" stroke="#9aa0b8" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="640" y="492" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#171932">Optional Redis Pub/Sub</text>
+  <text x="640" y="518" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Second Node process can share fan-out. Live demo currently runs one instance.</text>
+
+  <rect x="48" y="580" width="370" height="132" rx="16" fill="#ffffff" stroke="#e6e7f0"/>
+  <text x="72" y="616" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">1. Persist, then broadcast</text>
+  <text x="72" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Each ball is written to SQLite with</text>
+  <text x="72" y="666" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">an increasing seq, then sent to fans.</text>
+  <text x="72" y="688" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">AI commentary never blocks the feed.</text>
+
+  <rect x="455" y="580" width="370" height="132" rx="16" fill="#ffffff" stroke="#e6e7f0"/>
+  <text x="479" y="616" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">2. Reconnect with since=seq</text>
+  <text x="479" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">A returning fan sends the last seq.</text>
+  <text x="479" y="666" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Missed balls replay in order, then</text>
+  <text x="479" y="688" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">live deliveries continue.</text>
+
+  <rect x="862" y="580" width="370" height="132" rx="16" fill="#ffffff" stroke="#e6e7f0"/>
+  <text x="886" y="616" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">3. AI cannot invent stats</text>
+  <text x="886" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">The model only picks from allowed</text>
+  <text x="886" y="666" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">labels. The server computes every</text>
+  <text x="886" y="688" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">number from stored deliveries.</text>
+</svg>
