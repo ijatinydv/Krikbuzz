@@ -184,6 +184,15 @@ article {
   font-weight: 700;
   color: var(--accent);
 }
+.recap-strip {
+  margin: 12px 0 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.recap-strip .mark {
+  background: white;
+}
 .ai-star {
   color: var(--accent);
   width: 14px;

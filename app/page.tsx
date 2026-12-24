@@ -100,12 +100,17 @@ export default function Home() {
   const b = balls.at(-1);
   if (!b)
     return (
-      <main role="status">
+      <main id="match" role="status" className="boot">
+        <img src="/icon.svg" width="48" height="48" alt="" />
+        <h1>Krikbuzz Live</h1>
         <h2>
           {status === "Offline"
             ? "Offline · Waiting for a connection…"
-            : "Connecting to the match…"}
+            : status === "Unavailable"
+              ? "Match server unavailable · Retrying…"
+              : "Connecting to the match…"}
         </h2>
+        <p>The demo match keeps running even if this screen is still loading.</p>
       </main>
     );
   const s = b.state,
@@ -196,7 +201,7 @@ export default function Home() {
           </button>
         </div>
       </header>
-      <main>
+      <main id="match">
         <div className="title">
           <h1>
             India <em>vs</em> Australia
@@ -286,9 +291,16 @@ export default function Home() {
                   <X />
                 </button>
                 <h3>Welcome back</h3>
-                {missed.length} missed deliveries ·{" "}
-                {missed.reduce((n, x) => n + x.runs, 0)} runs ·{" "}
-                {missed.filter((x) => x.result === "W").length} wickets
+                <p>
+                  You missed {missed.length} deliveries ·{" "}
+                  {missed.reduce((n, x) => n + x.runs, 0)} runs ·{" "}
+                  {missed.filter((x) => x.result === "W").length} wickets
+                </p>
+                <div className="strip recap-strip">
+                  {missed.map((x) => (
+                    <Mark b={x} key={x.seq} />
+                  ))}
+                </div>
                 <details>
                   <summary>Review deliveries</summary>
                   {missed.map((x) => (
