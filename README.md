@@ -3,7 +3,6 @@
 A live cricket match centre for unreliable networks. A simulated India vs Australia T20 runs all day. If a fan drops offline, reconnecting replays every missed ball in order.
 
 - Live: https://krikbuzz-ndxl.onrender.com
-- Code: https://github.com/ijatinydv/Krikbuzz
 - Health: https://krikbuzz-ndxl.onrender.com/api/health
 
 All scores are simulated. The public match id is `demo`.
