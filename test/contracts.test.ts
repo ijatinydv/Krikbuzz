@@ -51,7 +51,7 @@ test("full fan contract", async (t) => {
   await assert.rejects(call(demo + "chat", { text: "you idiot" }), {
     status: 422,
   });
-  for (let i = 0; i < 4; i++) await call(demo + "chat", { text: "Good game" });
+  for (let i = 0; i < 5; i++) await call(demo + "chat", { text: "Good game" });
   await assert.rejects(call(demo + "chat", { text: "Too fast" }), {
     status: 429,
   });

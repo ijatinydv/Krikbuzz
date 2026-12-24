@@ -156,8 +156,9 @@ export async function api(
     });
   if (p === match + "/chat") {
     const text = field("text");
-    limit("chat" + uid, 5, 10000);
+    limit("chat-attempt" + uid, 10, 10000);
     if (!(await moderate(text))) fail(422, "Message blocked by moderation");
+    limit("chat" + uid, 5, 10000);
     atomic(() => {
       if (
         Number(
