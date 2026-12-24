@@ -16,6 +16,19 @@ Use Node 24.14+ on the Node 24 line. The built-in SQLite module can print an exp
 
 Use the custom Node entrypoint. It serves Next.js and owns the API, /ws upgrade and simulator. Running only the Next CLI omits the match server.
 
+## Free Render deploy
+
+The live match server cannot run on Vercel. Use one Render Free web service for the whole app.
+
+1. Push this repository to GitHub.
+2. In Render, create a **Web Service** from that repo. Choose **Free**, region Singapore, Node.
+3. Build command: `npm ci && npm run build`. Start command: `npm start`. Health check: `/api/health`.
+4. Set `NODE_VERSION=24.14.1`, `NODE_ENV=production`, `SEED_DEMO_FAN=true`, and `DB_FILE=data/live.sqlite`.
+5. Add `NOVITA_API_KEY` as a secret. Optionally add the three VAPID keys for wicket alerts.
+6. Deploy, then open `/api/health` and confirm `{ "status": "ok" }`. The homepage must show a moving score.
+
+`render.yaml` matches those settings. Free Render sleeps after 15 idle minutes and wipes local SQLite on sleep, restart or redeploy. The server pings its own health URL every 8 minutes so the demo stays awake. Keep only this one free service in the workspace: an always-on month uses about 744 of the 750 free hours. Do not add a payment method if you want to stay at zero cost.
+
 ## Test logins
 
 Viewing, catch-up and questions work as a guest. For independent predictions choose **Sign in → New here? Create account**. The optional shared test login works only after running the seed command against that environment.
@@ -24,7 +37,7 @@ Viewing, catch-up and questions work as a guest. For independent predictions cho
 | --- | --- | --- |
 | Fan | viewer@krikbuzz.example | StadiumDemo24! |
 
-This intentionally public fan has no special permissions. Shared users can collide on a prediction or rate limit. The seed refuses to overwrite an existing user. Seed before opening signup. No public admin login is distributed. To test the admin route on your own instance, create a separate account and run `npm run admin -- your-email@example.com` for the verified operator.
+This intentionally public fan has no special permissions. Shared users can collide on a prediction or rate limit. On boot, `SEED_DEMO_FAN=true` creates this account if it is missing and leaves an existing account unchanged. No public admin login is distributed. To test the admin route on your own instance, create a separate account and run `npm run admin -- your-email@example.com` for the verified operator.
 
 ## Configuration and operation
 
@@ -41,7 +54,7 @@ This intentionally public fan has no special permissions. Shared users can colli
 | M2 simulator | SQLite replay across restarts, legal deliveries, extras, free hits and innings resets tested |
 | M3 realtime | Local 50-client test with ordered replay. Repeat against public hosting |
 | M4 predictions | Tested opening-over picks, duplicate protection, lock and settlement |
-| M5 chat | Rate and moderation tests, live provider classification of clean and abusive text |
+| M5 chat | Five accepted messages per 10 seconds, 422 moderation, live provider classification of clean and abusive text |
 | M6 AI | Novita smoke test and mocked invalid-output tests. The server computes statistics |
 | M7 responsive UI | Fresh Chrome contexts at 320, 390, 820 and 1440 px. Manual screen-reader audit pending |
 | G1 Redis | Implemented. Two-instance deployment verification pending |

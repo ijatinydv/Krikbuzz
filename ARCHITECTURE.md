@@ -66,6 +66,8 @@ The model sees a bounded list of options. It can classify a question, choose com
 
 Next.js serves the App Router UI. The Node entrypoint owns HTTP API routes, upgrades and simulation. Sessions use opaque bearer tokens, hashed in SQLite with seven-day expiry. Passwords use salted scrypt. Account creation always assigns fan. Admin promotion requires local operator access. The PWA keeps the latest public score in local storage. The service worker caches the app shell and static assets. It skips API responses. The browser session token lives in local storage, making XSS prevention important.
 
+Production hosting needs one always-on Node process, HTTPS and WebSocket upgrades on the same origin. Free Render can run that process, but its filesystem is ephemeral and the instance sleeps unless it keeps receiving inbound traffic. The browser sends a WebSocket ping every 20 seconds, and the server calls its own `/api/health` every 8 minutes. SQLite remains the store because a free persistent disk is unavailable. A restart begins a new simulated match from an empty database.
+
 ## Capacity and failure modes
 
 The first bottleneck at 100,000 fans is likely outbound bandwidth or per-socket buffering. A 1.5 KB frame to 100,000 sockets costs roughly 150 MB per delivery before TLS. Measure actual payload sizes, event loop lag, queue depth and latency before sizing. Split compact deltas from snapshots, partition WebSocket gateways by match and move durable storage to Postgres for multiple hosts. Keep sequence replay as the repair mechanism. Redis Pub/Sub alone loses messages during outages.
