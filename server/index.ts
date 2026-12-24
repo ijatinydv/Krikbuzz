@@ -4,7 +4,11 @@ import { WebSocketServer, WebSocket } from "ws";
 import * as push from "web-push";
 import { api, cursor } from "./api.ts";
 import { tick, last, since, db, board } from "./store.ts";
-import { commentary as generate, highlights } from "./ai.ts";
+import {
+  commentary as generate,
+  highlights,
+  shouldEnrichBackground,
+} from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
@@ -104,8 +108,8 @@ async function enrich(b: Ball) {
             db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
         });
     }
-  // Local preview only. A production server always enriches every ball.
-  if (process.argv.includes("--preview") && offsets.size === 0) return;
+  // Commentary and innings recap call the model only while a fan is watching.
+  if (!shouldEnrichBackground(offsets.size)) return;
   const [generated, summary] = await Promise.all([
     generate(b),
     b.state.ended ? highlights(b) : undefined,

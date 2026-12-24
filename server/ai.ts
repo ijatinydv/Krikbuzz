@@ -1,6 +1,9 @@
 import type { Ball } from "./cricket.ts";
 import { complete, configured } from "./openai.ts";
 export { configured };
+export function shouldEnrichBackground(connectedFans: number) {
+  return connectedFans > 0;
+}
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(
     task + " Return exactly one of " + JSON.stringify(choices),

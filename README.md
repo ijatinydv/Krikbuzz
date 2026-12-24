@@ -67,7 +67,7 @@ Fan writes use `Authorization: Bearer <token>`. Signup always creates a `fan`. R
 | M3 Realtime | WebSocket fan-out and ordered reconnect replay |
 | M4 Predictions | Next-over buckets, lock at over start, 10 / 3 / 0 scoring |
 | M5 Chat | Realtime chat, 5 messages / 10 s, AI moderation |
-| M6 AI | Per-ball commentary and grounded Ask the match |
+| M6 AI | Commentary while a fan is watching, plus grounded Ask the match |
 | M7 UI | Mobile-first layout, loading, empty and error states |
 | G1 Redis | Implemented, optional |
 | G2 Recap | Three factual innings highlights |
@@ -79,10 +79,10 @@ Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball facts | Picks one allowed phrase after the ball is already live |
-| Ask | Question text | Maps intent to stored stats and evidence |
-| Chat | Message text | Allow or block after a local denylist |
-| Recap | Verified innings facts | Chooses a lead highlight; server writes the three facts |
+| Commentary | Ball facts | Picks one allowed phrase after the ball is already live, only while a fan is connected |
+| Ask | Question text | Maps intent to stored stats and evidence when a user asks |
+| Chat | Message text | Allow or block after a local denylist when a user posts |
+| Recap | Verified innings facts | Chooses a lead highlight while a fan is connected; server writes the three facts |
 
 The model cannot write scores. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
 
@@ -100,8 +100,8 @@ Open http://localhost:3000. Use the custom Node entrypoint. `next dev` alone doe
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Local development |
-| `npm start` | Production, including AI when the key is set |
+| `npm start` | Production. Background AI runs only while a fan is connected |
 | `npm test` | Contract, scoring, replay and grounding tests |
 | `npm run load` | 50 WebSocket clients |
 
-`OPENAI_API_KEY` enables GPT-6 Luna. Without it, commentary and Ask use local fallbacks.
+`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary and recap call the model only while at least one fan is on the WebSocket. Ask and chat still call it when a user asks or posts. Without a key, commentary and Ask use local fallbacks.
