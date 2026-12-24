@@ -1,8 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { deliver, bucket, points, type Ball } from "./cricket.ts";
-mkdirSync("data", { recursive: true });
-export const db = new DatabaseSync(process.env.DB_FILE || "data/live.sqlite");
+const file = process.env.DB_FILE || "data/live.sqlite";
+if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
+export const db = new DatabaseSync(file);
 db.exec(`
 PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;

@@ -23,6 +23,8 @@ export async function request(endpoint: string, body?: unknown) {
     },
     body: JSON.stringify(body),
   });
+  if (!r.headers.get("content-type")?.includes("application/json"))
+    throw Error("Match server unavailable. Retrying…");
   const data = await r.json();
   if (!r.ok) throw Error(data.error);
   return data;
@@ -62,7 +64,7 @@ export function useMatch() {
     function retry() {
       if (done) return;
       clearTimeout(timer);
-      change("Offline");
+      change(navigator.onLine ? "Unavailable" : "Offline");
       timer = window.setTimeout(connect, 1600);
     }
     async function connect() {
@@ -71,6 +73,7 @@ export function useMatch() {
       try {
         const fresh: Snapshot = await request(path + "snapshot");
         if (done) return;
+        if (!fresh.balls.length) throw Error("Match is starting");
         latest = fresh.balls.at(-1)!.seq;
         if (seq === 0 || seq > latest) {
           seq = latest;
@@ -88,13 +91,22 @@ export function useMatch() {
           lastSeen = Date.now();
           change(seq < latest ? "Syncing" : "Live");
         };
+        const beat = window.setInterval(() => {
+          if (ws.readyState === 1) ws.send("ping");
+        }, 20000);
         ws.onclose = () => {
+          clearInterval(beat);
           if (ws === socket) retry();
         };
         ws.onmessage = (e) => {
           if (ws !== socket || done) return;
           lastSeen = Date.now();
-          const m = JSON.parse(e.data);
+          let m;
+          try {
+            m = JSON.parse(e.data);
+          } catch {
+            return;
+          }
           if (m.type === "ball") {
             if (m.seq <= seq) return;
             if (m.seq !== seq + 1) {

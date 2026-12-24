@@ -8,6 +8,10 @@ import { commentary as generate, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
+const host =
+  env.HOST ||
+  (env.NODE_ENV === "production" || env.RENDER ? "0.0.0.0" : undefined);
+if (env.SEED_DEMO_FAN === "true") await import("../scripts/demo-fan.ts");
 const app = process.argv.includes("--api-only")
   ? null
   : (await import("next")).default({
@@ -174,12 +178,17 @@ server.on("upgrade", (req, socket, head) => {
       offsets.set(ws, n);
       ws.on("error", () => ws.terminate());
       ws.on("close", () => offsets.delete(ws));
+      ws.on("message", () => {});
       drain(ws);
     });
   } catch {
     socket.destroy();
   }
 });
-server.listen(port, () =>
-  console.log("Krikbuzz Live http://localhost:" + port),
+server.listen(port, host, () =>
+  console.log("Krikbuzz Live listening on port " + port),
 );
+if (env.RENDER_EXTERNAL_URL)
+  setInterval(() => {
+    void fetch(env.RENDER_EXTERNAL_URL + "/api/health").catch(() => {});
+  }, 8 * 60 * 1000).unref();
