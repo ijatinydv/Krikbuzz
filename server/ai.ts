@@ -1,5 +1,5 @@
 import type { Ball } from "./cricket.ts";
-import { complete, configured } from "./novita.ts";
+import { complete, configured } from "./openai.ts";
 export { configured };
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(
@@ -184,7 +184,7 @@ export async function ask(question: string, b: Ball) {
   return {
     answer: answers[key as keyof typeof answers],
     seq: b.seq,
-    source: result ? "novita" : "local",
+    source: result ? "openai" : "local",
     evidence: {
       game: b.game,
       innings: b.innings,

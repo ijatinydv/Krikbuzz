@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 process.env.DB_FILE = ":memory:";
-delete process.env.NOVITA_API_KEY;
+delete process.env.OPENAI_API_KEY;
 const { api } = await import("../server/api.ts");
 const { db, tick, last, since, board } = await import("../server/store.ts");
 let token = "";

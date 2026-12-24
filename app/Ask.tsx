@@ -102,8 +102,8 @@ export default function Ask({ ai, voice }: Props) {
           <div className="result" ref={card}>
             <small>
               <CheckCircle2 />{" "}
-              {answer.source === "novita"
-                ? "DeepSeek · Novita"
+              {answer.source === "openai"
+                ? "GPT-6 Luna · OpenAI"
                 : "Local answer"}
             </small>
             <p>{answer.answer}</p>
@@ -116,7 +116,7 @@ export default function Ask({ ai, voice }: Props) {
       </div>
       <small>
         {ai
-          ? "DeepSeek via Novita · Questions go to the provider."
+          ? "GPT-6 Luna via OpenAI · Questions go to the provider."
           : "Local mode · Try a suggested question."}
       </small>
     </div>

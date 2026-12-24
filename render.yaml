@@ -20,7 +20,7 @@ services:
         value: "true"
       - key: DB_FILE
         value: data/live.sqlite
-      - key: NOVITA_API_KEY
+      - key: OPENAI_API_KEY
         sync: false
       - key: VAPID_PUBLIC
         sync: false

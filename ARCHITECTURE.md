@@ -12,7 +12,7 @@ flowchart LR
   Redis <--> Peer[Second Node process]
   Peer --> DB
   Hub --> AI[Constrained AI adapter]
-  AI --> Model[Novita DeepSeek]
+  AI --> Model[OpenAI GPT-6 Luna]
   Hub --> Push[Web Push]
 ```
 

@@ -356,7 +356,7 @@ export default function Home() {
                           {a.bowler} to {a.batter}{" "}
                           {a.assisted && (
                             <Sparkles
-                              aria-label="DeepSeek commentary"
+                              aria-label="GPT-6 Luna commentary"
                               className="ai-star"
                             />
                           )}

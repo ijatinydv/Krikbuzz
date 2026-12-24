@@ -12,7 +12,7 @@ const local = Object.entries(env)
   )
   .map(([, v]) => v);
 const suspect =
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{20,}|(?:NOVITA_API_KEY|VAPID_PRIVATE|LLM_KEY)\s*=\s*["']?[\w-]{16,}/;
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{20,}|(?:OPENAI_API_KEY|NOVITA_API_KEY|VAPID_PRIVATE|LLM_KEY)\s*=\s*["']?[\w-]{16,}/;
 const seen = new Set();
 const commits = git("rev-list", "--all").trim().split("\n");
 for (const commit of commits) {

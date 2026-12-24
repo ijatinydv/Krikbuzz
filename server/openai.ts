@@ -1,7 +1,7 @@
-const key = process.env.NOVITA_API_KEY?.trim();
+const key = process.env.OPENAI_API_KEY?.trim();
 export const configured = Boolean(key);
-export const model = "deepseek/deepseek-v4.1-flash-1214";
-const endpoint = "https://api.novita.ai/openai/chat/completions";
+export const model = "gpt-6-luna";
+const endpoint = "https://api.openai.com/v1/chat/completions";
 let retryAt = 0;
 // No user-supplied hosts, transcripts, credentials or raw errors in logs.
 export async function complete(task: string, data: unknown) {
@@ -17,9 +17,8 @@ export async function complete(task: string, data: unknown) {
       },
       body: JSON.stringify({
         model,
-        thinking: { type: "disabled" },
-        max_tokens: 128,
-        temperature: 0,
+        reasoning_effort: "none",
+        max_completion_tokens: 128,
         messages: [
           {
             role: "system",
@@ -34,7 +33,7 @@ export async function complete(task: string, data: unknown) {
     if (!response.ok) {
       if ([401, 403, 429].includes(response.status))
         retryAt = Date.now() + 60000;
-      console.warn("Novita HTTP", response.status);
+      console.warn("OpenAI HTTP", response.status);
       return;
     }
     const choice = (await response.json()).choices?.[0];
@@ -42,6 +41,6 @@ export async function complete(task: string, data: unknown) {
     if (typeof output === "string" && choice.finish_reason !== "length")
       return output.trim();
   } catch {
-    console.warn("Novita unavailable or timed out");
+    console.warn("OpenAI unavailable or timed out");
   }
 }

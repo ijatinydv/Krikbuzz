@@ -35,8 +35,8 @@ try {
   await page.getByText("Who is the top scorer?").click();
   await page.getByLabel("Send question").click();
   await page.getByText(/Delivery #/).waitFor();
-  if (process.env.CHECK_NOVITA === "1") {
-    await page.getByText("DeepSeek · Novita").waitFor();
+  if (process.env.CHECK_OPENAI === "1") {
+    await page.getByText("GPT-6 Luna · OpenAI").waitFor();
     const result = await page.locator(".result").boundingBox();
     const nav = await page.locator("footer").boundingBox();
     assert.ok(
@@ -59,7 +59,7 @@ try {
     await page.locator(".options").waitFor();
   }
   await page.locator("footer").getByText("Match").click();
-  if (process.env.CHECK_NOVITA === "1")
+  if (process.env.CHECK_OPENAI === "1")
     await page.locator(".ai-star").first().waitFor();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await context.setOffline(true);
