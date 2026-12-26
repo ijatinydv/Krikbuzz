@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { WebSocketServer, WebSocket } from "ws";
 import * as push from "web-push";
 import { api, cursor } from "./api.ts";
@@ -13,6 +15,7 @@ import {
   run,
   saveBall,
   persistentRemote,
+  history,
 } from "./store.ts";
 import { commentaries, configured, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
@@ -114,14 +117,24 @@ if (env.VAPID_PRIVATE && env.VAPID_PUBLIC)
     env.VAPID_PUBLIC,
     env.VAPID_PRIVATE,
   );
-const pending: Ball[] = [];
+const pending: Ball[] = configured
+  ? (await since(Math.max(0, highWater - 12))).filter((b) => !b.assisted)
+  : [];
+const retried = new Set<number>();
 async function enrichBatch() {
   const batch = pending.splice(0, 12);
   if (!batch.length) return;
   const lines = await commentaries(batch);
   for (const [i, b] of batch.entries()) {
     const commentary = lines[i];
-    if (!commentary) continue;
+    if (!commentary) {
+      if (!retried.has(b.seq)) {
+        retried.add(b.seq);
+        pending.push(b);
+      } else retried.delete(b.seq);
+      continue;
+    }
+    retried.delete(b.seq);
     const updated = { ...b, commentary, assisted: true };
     await saveBall(updated);
     announce({
@@ -205,8 +218,14 @@ const server = createServer(async (req, res) => {
     }
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET" && url.pathname === "/api/matches/demo/balls") {
+      const after = cursor(url);
+      await pipeline(Readable.from(history(after)), res);
+      return;
+    }
     res.end(JSON.stringify(await api(req, url, announce, simulate)));
   } catch (e) {
+    if (res.headersSent || res.destroyed) return;
     const status =
       (e as { status?: number }).status ||
       (e instanceof SyntaxError ? 400 : 500);

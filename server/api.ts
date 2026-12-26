@@ -1,7 +1,17 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type { IncomingMessage } from "node:http";
-import { db, balls, board, chats, last, atomic, one, run } from "./store.ts";
+import {
+  db,
+  balls,
+  board,
+  chats,
+  last,
+  atomic,
+  one,
+  run,
+  persistentRemote,
+} from "./store.ts";
 import { ask, moderate, configured } from "./ai.ts";
 import { buckets, next } from "./cricket.ts";
 const hash = promisify(scrypt);
@@ -48,6 +58,7 @@ export async function api(
         messages: await chats(),
         leaderboard: await board(),
         ai: configured,
+        storage: persistentRemote ? "turso" : "sqlite",
         key: process.env.VAPID_PUBLIC,
       };
     fail(404, "Not found");

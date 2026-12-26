@@ -9,8 +9,16 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { deliver, bucket, points, type Ball } from "./cricket.ts";
 
-const remote = process.env.TURSO_DATABASE_URL?.trim();
-const token = process.env.TURSO_AUTH_TOKEN?.trim();
+function setting(value?: string) {
+  return value
+    ?.trim()
+    .replace(/^(['"])(.*)\1$/, "$2")
+    .trim();
+}
+const remote = setting(process.env.TURSO_DATABASE_URL);
+const token = setting(process.env.TURSO_AUTH_TOKEN)
+  ?.replace(/^Bearer\s+/i, "")
+  .trim();
 if (Boolean(remote) !== Boolean(token))
   throw Error("Both Turso settings are required");
 if (remote && !/^(libsql|https):\/\/[a-z0-9.-]+\.turso\.io\/?$/i.test(remote))
@@ -68,6 +76,18 @@ export function atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
   return task;
 }
 export const pack = (ball: object) => deflateRawSync(JSON.stringify(ball));
+export async function* history(from: number) {
+  const stop = (await last())?.seq ?? 0;
+  yield '{"balls":[';
+  let cursor = from;
+  while (cursor < stop) {
+    const batch = await since(cursor, Math.min(stop - cursor, 256));
+    if (!batch.length) throw Error("Missing history");
+    yield (cursor === from ? "" : ",") + JSON.stringify(batch).slice(1, -1);
+    cursor = batch.at(-1)!.seq;
+  }
+  yield "]}";
+}
 export async function balls(
   c: Connection,
   where: string,

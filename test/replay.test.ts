@@ -20,7 +20,7 @@ test("restart in a new process and replay across games and pages", () => {
         "--input-type=module",
         "-e",
         `
-import {tick,db,last,since} from "./server/store.ts"
+import {tick,db,last,since,history} from "./server/store.ts"
 Math.random=()=>0
 ${body}
 db.close()
@@ -46,11 +46,14 @@ if(!batch.length)break
 if(batch.length>128)throw Error("Oversized batch")
 seq.push(...batch.map(b=>b.seq))
 }
-console.log(JSON.stringify({restored,next:next.seq,seq}))
+let streamed=""
+for await(const part of history(3))streamed+=part
+console.log(JSON.stringify({restored,next:next.seq,seq,stream:JSON.parse(streamed).balls.map(b=>b.seq)}))
 `),
     );
     assert.deepEqual(result.restored, original);
     assert.equal(result.next, 351);
+    assert.deepEqual(result.stream, result.seq);
     assert.deepEqual(
       result.seq,
       Array.from({ length: 348 }, (_, i) => i + 4),
