@@ -26,7 +26,7 @@ This public fan has no admin rights. You can also create your own account. No pu
 
 ![Krikbuzz Live architecture](docs/architecture.png)
 
-One Node process serves the Next.js UI, HTTP API, WebSocket hub and ball simulator. Production stores users, sequenced balls, predictions and chat in Turso through libSQL. Local development falls back to a SQLite file when Turso is not configured. Delivery snapshots are compressed. GPT-6 Luna only chooses from constrained options. Redis is optional for a second instance.
+One Node process serves the Next.js UI, HTTP API, WebSocket hub and ball simulator. Production stores users, sequenced balls, predictions and chat in Turso through libSQL. Local development falls back to a SQLite file when Turso is not configured. Delivery snapshots are compressed. Local trained rankers write commentary and innings highlights. GPT-6 Luna is used only when a person asks a question or posts chat. Redis is optional for a second instance.
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -73,26 +73,26 @@ Helper routes used by the UI: `GET /api/matches/demo/snapshot`, `GET /api/matche
 | M3 Realtime | WebSocket fan-out and ordered reconnect replay |
 | M4 Predictions | Next-over buckets, lock at over start, 10 / 3 / 0 scoring |
 | M5 Chat | Realtime chat, 5 messages / 10 s, denylist plus AI moderation |
-| M6 AI | Immediate factual commentary, batched GPT-6 Luna enrichment while a fan is connected, grounded Ask the match |
+| M6 AI | Local ML commentary for every ball from ball facts only, grounded Ask the match |
 | M7 UI | Mobile-first layout, loading, empty and error states |
 | G1 Redis | Implemented, optional. A two-instance production deployment is not verified |
-| G2 Recap | Three factual innings highlights |
+| G2 Recap | Three locally ranked innings highlights |
 | Bonus | Offline scorecard, voice Ask, wicket push when configured |
 
 ## AI usage
 
-Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
+Background models: `krikbuzz-commentary-ranker-v1` and `krikbuzz-highlight-ranker-v1`, trained in this repository and loaded from `models/`. On-demand model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball facts and three allowed phrases | Each delivery is stored with factual local text immediately. While at least one live WebSocket viewer is connected, deliveries are queued and every 10 seconds a batch of up to 12 is sent. The model returns phrase indices. Invalid output keeps the factual fallback |
-| Ask | Question text | Maps intent to stored stats and evidence when a user asks |
-| Chat | Message text | Allow or block after a local denylist when a user posts |
-| Recap | Verified innings facts | Chooses a lead highlight while a fan is connected; otherwise the server writes the three facts directly |
+| Commentary | Ball result, players, over, delivery, free hit, innings and phase | A local softmax ranker selects one grounded template. The line is stored with `commentarySource: "local-ml"` before broadcast |
+| Ask | Question text | GPT-6 Luna maps intent to stored stats and evidence when a user asks |
+| Chat | Message text | Local denylist, then GPT-6 Luna allow/block when a user posts |
+| Recap | Verified innings facts | A local logistic ranker stores three distinct highlights when an innings ends |
 
-The model cannot write scores. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
+The local models cannot write scores or invent shot details. Retrain with `npm run train:local-ai`. Held-out metrics are in `models/evaluation.json`. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
 
-The demo match keeps running with no viewers. Background commentary and model-assisted recaps stop when the last live socket disconnects or goes stale. Health checks and Render keep-alive requests do not count as viewers. Idle deliveries keep factual commentary and are not queued for later paid processing. Ask the Match and chat moderation still call the model when a user asks or posts.
+The demo match keeps running with no viewers. Commentary and recaps stay local in that case, and also while fans are connected, while tabs are hidden, after reconnects, and after restarts. Health checks and Render keep-alive requests do not call OpenAI. Ask the Match and chat moderation still call OpenAI when a user asks or posts. `assisted=true` marks local ML commentary; it is not proof of a paid OpenAI request.
 
 Development also used Cursor, Codex and Grok to implement, test and document the project. The running product calls OpenAI only through the constrained adapter in `server/openai.ts`.
 
@@ -114,16 +114,17 @@ Without Turso settings, the server stores data in `DB_FILE` (default `data/live.
 | `npm run dev` | Local development |
 | `npm start` | Production server |
 | `npm run check` | TypeScript |
-| `npm test` | Contract, scoring, replay, grounding and commentary tests |
+| `npm test` | Contract, scoring, replay, grounding, local ML and zero-background-OpenAI tests |
 | `npm run build` | Next.js production build |
 | `npm run check:history` | Scan git history for secrets |
-| `npm run verify:ai` | Live OpenAI grounding, commentary and moderation smoke test |
+| `npm run train:local-ai` | Retrain the local commentary and highlight rankers |
+| `npm run verify:ai` | Local commentary plus live OpenAI Ask and moderation smoke test |
 | `npm run load -- <url>` | 50 WebSocket clients, clock-calibrated latency, reconnect replay |
-| `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection, then commentary coverage while a WebSocket viewer is connected |
+| `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection, then local ML commentary coverage |
 | `npm run browser -- <url>` | Responsive layout, Ask, catch-up and offline reload |
 | `node scripts/bonus.mjs <url>` | Synthetic voice Ask and injected push display |
 
-`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary runs only while a fan is on the match WebSocket. Without a key, commentary and Ask use local fallbacks, and chat uses the denylist only.
+`OPENAI_API_KEY` enables GPT-6 Luna for Ask the Match and chat moderation. Commentary and innings recaps do not need a key. Without a key, Ask uses local fallbacks and chat uses the denylist only.
 
 ## Deploy
 

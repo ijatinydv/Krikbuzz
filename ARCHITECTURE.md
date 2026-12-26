@@ -6,13 +6,14 @@
 flowchart LR
   UI[Next.js client and service worker] <-->|HTTP and WebSocket| Hub[Node server]
   Hub -->|libSQL| DB[(Turso in production, SQLite locally)]
-  Sim[Simulator] -->|commit| DB
+  Sim[Simulator] -->|commit with local ML commentary| DB
   Sim -->|after commit| Hub
+  Hub --> Local[Local commentary and highlight rankers]
   Hub <-->|optional| Redis[(Redis Pub/Sub)]
   Redis <--> Peer[Second Node process]
   Peer --> DB
-  Hub --> AI[Constrained AI adapter]
-  AI --> Model[OpenAI GPT-6 Luna]
+  Hub --> Ask[On-demand Ask and chat moderation]
+  Ask --> Model[OpenAI GPT-6 Luna]
   Hub --> Push[Web Push]
 ```
 
@@ -57,13 +58,25 @@ The public match ID is always `demo`. India bats first. Each T20 gets a game num
 
 1. The simulator attempts a write transaction about every 2.3 seconds. It reads the last persisted delivery and exits if too little time has elapsed. An admin can request an extra tick.
 2. The pure reducer advances strike, wickets, runs and target. A new row receives a sequence that never resets across innings, games or process restarts. The same transaction settles completed overs. Each pick is unique by user, game, innings and over.
-3. After commit the server broadcasts a ball to the local WebSocket hub and optionally publishes it over Redis. Each socket holds the last sent sequence. A gap triggers ordered reads in batches of 128. Slow readers pause during replay and disconnect at the buffer limit. The browser only advances its cursor after receiving an ordered message.
-4. The stored delivery includes factual local commentary immediately, so the live feed never waits for the model. If OpenAI is configured and at least one live WebSocket viewer is connected, the delivery is queued. Every 10 seconds the server sends up to 12 pending deliveries. The model returns one allowed phrase index per delivery. Valid choices replace the stored commentary and are pushed to connected clients. Invalid or failed selections keep the factual text and get one retry. Idle deliveries are not queued, and startup does not rebuild a paid backlog.
-5. Wicket pushes run outside scoring. End-of-innings highlights are three verified facts. The model chooses which fact to lead only while a live viewer is connected.
+3. Before the row is committed, a local multinomial logistic regression ranker selects one grounded commentary line from ball facts only. The stored delivery therefore already contains AI commentary, `commentarySource: "local-ml"` and the model name. Inference is in-process, uses shipped weights, and does not call the network.
+4. After commit the server broadcasts a ball to the local WebSocket hub and optionally publishes it over Redis. Each socket holds the last sent sequence. A gap triggers ordered reads in batches of 128. Slow readers pause during replay and disconnect at the buffer limit. The browser only advances its cursor after receiving an ordered message.
+5. Wicket pushes run outside scoring and reuse the stored commentary. When an innings ends, a local binary logistic regression ranker scores verified innings facts and stores exactly three distinct highlights with `summarySource: "local-ml"`. Recaps run even when nobody is watching and survive restarts because they are written into the delivery payload.
+
+## Local models
+
+`models/commentary-ranker.json` is a per-result softmax ranker. Features are result, free hit, over, delivery, legality, innings and powerplay/middle/death phase. Candidates are original one-line templates that may mention only the bowler, batter, over, delivery, result and those same flags. The model cannot invent shot type, field placement or scores.
+
+`models/highlight-ranker.json` scores candidate facts such as the final score, chase result, batting milestones, top scorers, boundaries, wickets and run rate. Training labels come from an editorial ranking over those verified facts. Runtime inference uses only the learned weights.
+
+`scripts/train-local-ai.mjs` regenerates the examples, trains both models with seeded gradient descent, writes held-out metrics to `models/evaluation.json`, and fails if commentary accuracy or highlight overlap drops below the recorded thresholds. The labeling functions live beside the feature extractors so training is reproducible; they are not used at request time.
+
+This is learned ranking over grounded templates, not free-form generation. The limitation is intentional: Render Free cannot host a local generative model, and M6 forbids invented ball details.
 
 ## Grounding
 
-The model sees a bounded list of options. It can classify a question, choose commentary or prioritize a highlight. Viewer presence is an open match WebSocket with a recent heartbeat. Stale sockets are terminated and do not keep background AI active. HTTP health checks are not viewers. The server constructs every statistic from the corresponding persisted snapshot and returns its sequence as evidence. Unsupported questions receive a refusal. A wrong intent classification can still answer the wrong question. Chat uses a local denylist followed by model classification when configured. A model outage leaves deterministic commentary and limited Q&A available. Chat posts that need model classification fail closed if the model does not return `allow`.
+Ask the Match still sends the question to GPT-6 Luna, which may only return a known intent or player name. The server constructs every statistic from the corresponding persisted snapshot and returns its sequence as evidence. Unsupported questions receive a refusal. Chat uses a local denylist followed by model classification when configured. A model outage leaves local commentary, local recaps and limited Q&A available. Chat posts that need model classification fail closed if the model does not return `allow`.
+
+OpenAI is not called by the simulator, background timers, commentary, innings summaries, WebSocket traffic, hidden tabs, reconnect replay, health checks, restarts, Render keep-alive requests or push notifications. `assisted=true` now means local ML commentary was attached; it is not evidence of a paid OpenAI call.
 
 ## Process and data boundaries
 
@@ -81,4 +94,4 @@ Current Redis mode supports processes sharing the same database. A 500 ms sweep 
 
 `GET /api/matches/:id/balls?since=<seq>` streams every later ball so a long history is not assembled as one in-memory array on the server. The UI snapshot still loads only the latest 150 deliveries. Clients that reconnect from a very old cursor still receive the full gap.
 
-The simulator keeps producing a ball about every 2.3 seconds even when nobody is watching, because the public demo must stay live. Background commentary and model-assisted recaps run only while a live viewer is connected. That avoids idle OpenAI spend. Deliveries produced while idle keep factual commentary. When a fan returns, AI resumes for new deliveries only.
+The simulator keeps producing a ball about every 2.3 seconds even when nobody is watching, because the public demo must stay live. Local commentary and recaps run for every delivery. Paid OpenAI usage is reserved for a person asking a question or posting chat.
