@@ -24,7 +24,7 @@ const [result, call, allow, block, unknown, summary] = await Promise.all([
 ]);
 const checks = {
   grounding: result.source === "openai" && result.answer.includes("4 runs"),
-  commentary: Boolean(call),
+  commentary: Boolean(call) && /four/i.test(String(call)),
   clean: allow,
   abuse: !block,
   refusal:

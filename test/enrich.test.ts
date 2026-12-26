@@ -1,25 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deliver } from "../server/cricket.ts";
-test("one model selection per delivery without dropping closely spaced balls", async (t) => {
-  process.env.OPENAI_API_KEY = "mock-only";
-  const { commentaries } = await import("../server/ai.ts");
+import { commentaries, commentary, highlights } from "../server/ai.ts";
+
+test("local commentary covers every closely spaced delivery without OpenAI", async (t) => {
+  let fetches = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    fetches++;
+    throw Error("OpenAI must not run for commentary");
+  });
   const batch = [0, 1, 2, 4, 6, "W", "Nb", "Wd"].map((outcome, i) => ({
     ...deliver(undefined, outcome),
     at: i * 2400,
     seq: i + 1,
     commentary: "fallback",
   }));
-  let content = "[0,1,0,0,2,1,0,0]";
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ choices: [{ message: { content } }] }),
-  );
   const lines = await commentaries(batch);
-  assert.equal(lines.filter(Boolean).length, 8);
-  assert.match(lines[3]!, /Four!/);
-  assert.match(lines[5]!, /Out!/);
-  content = "[1,0]";
-  assert.deepEqual(await commentaries(batch), []);
-  content = "[999]";
-  assert.equal((await commentaries(batch.slice(0, 1)))[0], undefined);
+  assert.equal(lines.length, 8);
+  assert.equal(fetches, 0);
+  assert.match(lines[3]!, /four/i);
+  assert.match(lines[5]!, /wicket|out/i);
+  assert.match((await commentary(batch[0]))!, /R Sharma|Dot|no run|nothing/i);
+  const ended = { ...batch[0], state: { ...batch[0].state, ended: true } };
+  assert.equal((await highlights(ended)).length, 3);
 });

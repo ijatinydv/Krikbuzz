@@ -61,7 +61,7 @@ const socket = new WebSocket(
 );
 await once(socket, "open");
 socket.send("ping");
-await new Promise((r) => setTimeout(r, 17500));
+await new Promise((r) => setTimeout(r, 16000));
 const history = (await request(path + "balls?since=" + first)).balls;
 socket.close();
 assert.ok(history.length >= 6);
@@ -72,10 +72,20 @@ for (const [i, ball] of history.entries()) {
     assert.ok(ball.at - history[i - 1].at <= 3000, "ball cadence exceeded 3s");
 }
 console.log(
-  "Commentary coverage",
-  settled.filter((x) => x.assisted).length,
+  "Local ML commentary coverage",
+  settled.filter((x) => x.commentarySource === "local-ml").length,
   "of",
   settled.length,
   "settled deliveries",
 );
-assert.ok(settled.every((x) => x.assisted && x.commentary.includes(x.batter)));
+assert.ok(
+  settled.every(
+    (x) =>
+      x.commentarySource === "local-ml" &&
+      x.commentaryModel &&
+      x.commentary.includes(x.batter),
+  ),
+);
+const recap = history.find((x) => x.summary);
+if (recap)
+  assert.equal(recap.summary.length, 3, "completed innings need three highlights");

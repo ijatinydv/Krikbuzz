@@ -26,9 +26,9 @@ test("model output cannot inject scores or bypass constrained moderation", async
   assert.equal(requests[0].url, "https://api.openai.com/v1/chat/completions");
   assert.equal(requests[0].body.model, "gpt-6-luna");
   assert.equal(requests[0].body.reasoning_effort, "none");
-  assert.equal(await ai.commentary(ball), undefined);
-  content = "[0]";
-  assert.match((await ai.commentary(ball))!, /Four!/);
+  const localLine = await ai.commentary(ball);
+  assert.match(localLine!, /four/i);
+  assert.equal(requests.length, 1);
   content = "R Sharma";
   const named = await ai.ask("How many runs does Sharma have?", ball);
   assert.equal(named.source, "openai");
