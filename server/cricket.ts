@@ -12,6 +12,18 @@ type Innings = {
   legal: number;
   players: Player[];
 };
+export type Partnership = {
+  runs: number;
+  balls: number;
+  batters: [string, string];
+  announced: number[];
+  unknown?: boolean;
+};
+export type BowlingFigure = {
+  runs: number;
+  wickets: number;
+  balls: number;
+};
 export type State = Innings & {
   game: number;
   innings: number;
@@ -22,6 +34,25 @@ export type State = Innings & {
   ended?: boolean;
   runRate?: number;
   overs?: string;
+  partnership?: Partnership;
+  bestPartnership?: number;
+  lastPartnership?: number;
+  overRuns?: number;
+  extras?: number;
+  dots?: number;
+  bowling?: Record<string, BowlingFigure>;
+  powerplay?: { runs: number; wickets: number } | null;
+  deathRuns?: number;
+  legalWindow?: string[];
+  maxCollapse?: number;
+};
+export type AggregateBall = {
+  runs: number;
+  legal: boolean;
+  result: string | number;
+  bowler: string;
+  over: number;
+  batter?: string;
 };
 export type Ball = ReturnType<typeof deliver> & {
   seq: number;
@@ -57,7 +88,135 @@ export function start(game = 1, first: Innings | null = null): State {
       fours: 0,
       sixes: 0,
     })),
+    partnership: {
+      runs: 0,
+      balls: 0,
+      batters: [
+        teams[first ? 1 : 0][0],
+        teams[first ? 1 : 0][1],
+      ],
+      announced: [],
+    },
+    bestPartnership: 0,
+    lastPartnership: 0,
+    overRuns: 0,
+    extras: 0,
+    dots: 0,
+    bowling: {},
+    powerplay: null,
+    deathRuns: 0,
+    legalWindow: [],
+    maxCollapse: 0,
   };
+}
+export function needsHydration(state?: State) {
+  return (
+    !state?.partnership ||
+    state.partnership.unknown ||
+    !state.bowling ||
+    state.extras == null ||
+    !state.legalWindow
+  );
+}
+export function rebuildAggregates(state: State, history: AggregateBall[]) {
+  const nextState = structuredClone(state);
+  const opened = start(state.game, state.first);
+  nextState.partnership = opened.partnership;
+  nextState.bestPartnership = 0;
+  nextState.lastPartnership = 0;
+  nextState.overRuns = 0;
+  nextState.extras = 0;
+  nextState.dots = 0;
+  nextState.bowling = {};
+  nextState.powerplay = null;
+  nextState.deathRuns = 0;
+  nextState.legalWindow = [];
+  nextState.maxCollapse = 0;
+  let legal = 0;
+  let wickets = 0;
+  let runs = 0;
+  let striker = 0;
+  let partner = 1;
+  const players = opened.players.map((player) => player.name);
+  for (const ball of history) {
+    if (legal % 6 === 0) nextState.overRuns = 0;
+    nextState.overRuns! += ball.runs;
+    nextState.partnership!.runs += ball.runs;
+    runs += ball.runs;
+    if (!ball.legal) nextState.extras! += ball.runs;
+    const figure = (nextState.bowling![ball.bowler] ??= {
+      runs: 0,
+      wickets: 0,
+      balls: 0,
+    });
+    figure.runs += ball.runs;
+    if (ball.legal) {
+      figure.balls++;
+      nextState.partnership!.balls++;
+      legal++;
+      if (String(ball.result) === "0") nextState.dots! += 1;
+      if (String(ball.result) === "W") {
+        figure.wickets++;
+        wickets++;
+        nextState.lastPartnership = nextState.partnership!.runs;
+        nextState.bestPartnership = Math.max(
+          nextState.bestPartnership!,
+          nextState.partnership!.runs,
+        );
+        if (wickets < 10) striker = wickets + 1;
+      }
+      if (
+        Boolean((String(ball.result) === "W" ? 0 : Number(ball.result) || 0) % 2) !==
+        (legal % 6 === 0)
+      )
+        [striker, partner] = [partner, striker];
+      if (String(ball.result) === "W" && wickets < 10)
+        nextState.partnership = {
+          runs: 0,
+          balls: 0,
+          batters: [players[striker], players[partner]],
+          announced: [],
+        };
+      else if (String(ball.result) !== "W")
+        nextState.partnership!.batters = [players[striker], players[partner]];
+      nextState.legalWindow = [
+        ...(nextState.legalWindow ?? []),
+        String(ball.result),
+      ].slice(-12);
+      nextState.maxCollapse = Math.max(
+        nextState.maxCollapse ?? 0,
+        nextState.legalWindow.filter((item) => item === "W").length,
+      );
+    }
+    if (legal === 36) nextState.powerplay = { runs, wickets };
+    if (ball.over >= 16) nextState.deathRuns! += ball.runs;
+    for (const mark of [50, 100, 150, 200])
+      if (
+        nextState.partnership!.runs >= mark &&
+        !nextState.partnership!.announced.includes(mark)
+      )
+        nextState.partnership!.announced.push(mark);
+  }
+  nextState.bestPartnership = Math.max(
+    nextState.bestPartnership!,
+    nextState.partnership!.runs,
+  );
+  if (legal >= 36 && !nextState.powerplay)
+    nextState.powerplay = { runs: nextState.runs, wickets: nextState.wickets };
+  if (
+    runs !== state.runs ||
+    legal !== state.legal ||
+    wickets !== state.wickets
+  ) {
+    nextState.partnership = {
+      runs: 0,
+      balls: 0,
+      batters: [state.players[state.striker].name, state.players[state.partner].name],
+      announced: [],
+      unknown: true,
+    };
+  }
+  return nextState;
 }
 export const bucket = (n: number) => (n < 6 ? "0-5" : n < 11 ? "6-10" : "11+");
 export const buckets = ["0-5", "6-10", "11+"];
@@ -77,6 +236,26 @@ export function next(s?: State): State {
 }
 export function deliver(previous?: State, outcome?: string | number) {
   const s = structuredClone(next(previous));
+  if (!s.partnership || !s.bowling) {
+    s.partnership = {
+      runs: 0,
+      balls: 0,
+      batters: [s.players[s.striker].name, s.players[s.partner].name],
+      announced: [],
+      unknown: true,
+    };
+    s.bestPartnership ??= 0;
+    s.lastPartnership ??= 0;
+    s.overRuns ??= 0;
+    s.extras ??= 0;
+    s.dots ??= 0;
+    s.bowling ??= {};
+    s.powerplay ??= null;
+    s.deathRuns ??= 0;
+    s.legalWindow ??= [];
+    s.maxCollapse ??= 0;
+  }
+  if (s.legal % 6 === 0) s.overRuns = 0;
   const over = Math.floor(s.legal / 6) + 1;
   const batter = s.players[s.striker],
     bowler = teams[2 - s.innings][10 - ((over - 1) % 5)];
@@ -114,21 +293,60 @@ export function deliver(previous?: State, outcome?: string | number) {
     freeHit: s.free,
   };
   s.runs += runs;
+  s.overRuns = (s.overRuns ?? 0) + runs;
+  s.partnership!.runs += runs;
+  if (!legal) s.extras = (s.extras ?? 0) + runs;
+  const figure = (s.bowling![bowler] ??= { runs: 0, wickets: 0, balls: 0 });
+  figure.runs += runs;
   if (legal) {
     s.free = false;
     s.legal++;
+    s.partnership!.balls++;
+    figure.balls++;
     batter.balls++;
     batter.runs += runs;
+    if (result !== "W" && runs === 0) s.dots = (s.dots ?? 0) + 1;
     if (runs === 4) batter.fours++;
     if (runs === 6) batter.sixes++;
     if (result === "W") {
       batter.out = true;
       s.wickets++;
+      figure.wickets++;
+      s.lastPartnership = s.partnership!.runs;
+      s.bestPartnership = Math.max(s.bestPartnership ?? 0, s.partnership!.runs);
       if (s.wickets < 10) s.striker = s.wickets + 1;
     }
     if (Boolean(runs % 2) !== (s.legal % 6 === 0))
       [s.striker, s.partner] = [s.partner, s.striker];
+    if (result === "W" && s.wickets < 10)
+      s.partnership = {
+        runs: 0,
+        balls: 0,
+        batters: [s.players[s.striker].name, s.players[s.partner].name],
+        announced: [],
+        unknown: s.partnership!.unknown,
+      };
+    else if (result !== "W" && !s.partnership!.unknown)
+      s.partnership!.batters = [
+        s.players[s.striker].name,
+        s.players[s.partner].name,
+      ];
+    s.legalWindow = [...(s.legalWindow ?? []), String(result)].slice(-12);
+    s.maxCollapse = Math.max(
+      s.maxCollapse ?? 0,
+      s.legalWindow.filter((item) => item === "W").length,
+    );
   } else if (result === "Nb") s.free = true;
+  if (s.legal === 36) s.powerplay = { runs: s.runs, wickets: s.wickets };
+  if (over >= 16) s.deathRuns = (s.deathRuns ?? 0) + runs;
+  if (!s.partnership!.unknown)
+    for (const mark of [50, 100, 150, 200])
+      if (
+        s.partnership!.runs >= mark &&
+        !s.partnership!.announced.includes(mark)
+      )
+        s.partnership!.announced.push(mark);
+  s.bestPartnership = Math.max(s.bestPartnership ?? 0, s.partnership!.runs);
   s.runRate = s.legal ? +((6 * s.runs) / s.legal).toFixed(2) : 0;
   s.overs = Math.floor(s.legal / 6) + "." + (s.legal % 6);
   s.ended =
