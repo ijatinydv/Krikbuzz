@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 process.env.DB_FILE = ":memory:";
+delete process.env.TURSO_DATABASE_URL;
+delete process.env.TURSO_AUTH_TOKEN;
 delete process.env.OPENAI_API_KEY;
 const { api } = await import("../server/api.ts");
 const { db, tick, last, since, board } = await import("../server/store.ts");
@@ -27,7 +29,7 @@ async function call(path: string, body?: object) {
 const demo = "matches/demo/";
 test("full fan contract", async (t) => {
   t.mock.method(Math, "random", () => 0);
-  tick(true);
+  await tick(true);
   assert.deepEqual(await call("health"), { status: "ok" });
   assert.equal((await call("matches"))[0].id, "demo");
   const user = {
@@ -45,9 +47,9 @@ test("full fan contract", async (t) => {
   await assert.rejects(call(demo + "predictions", { ...pick, over: 1 }), {
     status: 409,
   });
-  while (last()!.state.legal < 12) tick(true);
-  assert.equal(board().length, 1);
-  assert.deepEqual((await call(demo + "balls?since=2")).balls, since(2));
+  while ((await last())!.state.legal < 12) await tick(true);
+  assert.equal((await board()).length, 1);
+  assert.deepEqual((await call(demo + "balls?since=2")).balls, await since(2));
   await assert.rejects(call(demo + "chat", { text: "you idiot" }), {
     status: 422,
   });
@@ -63,13 +65,13 @@ test("full fan contract", async (t) => {
     (await call(demo + "ask", { question: "Predict 2035" })).answer,
     /only verify/,
   );
-  db.exec("UPDATE users SET role='admin'");
+  await db.execute("UPDATE users SET role='admin'");
   await call(demo + "simulate", {});
-  while (last()!.over < 20) tick(true);
+  while ((await last())!.over < 20) await tick(true);
   const opening = { game: 1, innings: 2, over: 1, bucket: "0-5" };
   await call(demo + "predictions", opening);
-  while (last()!.innings === 1) tick(true);
+  while ((await last())!.innings === 1) await tick(true);
   await assert.rejects(call(demo + "predictions", opening), { status: 409 });
-  while (last()!.state.legal < 6) tick(true);
-  assert.equal(board()[0].points, 13);
+  while ((await last())!.state.legal < 6) await tick(true);
+  assert.equal((await board())[0].points, 13);
 });

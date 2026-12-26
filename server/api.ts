@@ -1,7 +1,7 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type { IncomingMessage } from "node:http";
-import { db, balls, board, chats, last, atomic } from "./store.ts";
+import { db, balls, board, chats, last, atomic, one, run } from "./store.ts";
 import { ask, moderate, configured } from "./ai.ts";
 import { buckets, next } from "./cricket.ts";
 const hash = promisify(scrypt);
@@ -28,23 +28,25 @@ export async function api(
   req: IncomingMessage,
   url: URL,
   announce: (event: object) => void,
-  simulate: () => void,
+  simulate: () => Promise<unknown>,
 ) {
   const p = url.pathname;
   const match = "/api/matches/demo";
   if (req.method === "GET") {
     if (p === "/api/health") return { status: "ok" };
     if (p === "/api/matches")
-      return [{ id: "demo", name: "India vs Australia", ...last() }];
+      return [{ id: "demo", name: "India vs Australia", ...(await last()) }];
     if (p === match + "/balls")
-      return { balls: balls("WHERE seq>? ORDER BY seq", cursor(url)) };
-    if (p === match + "/leaderboard") return { leaderboard: board() };
-    if (p === match + "/chat") return { messages: chats() };
+      return {
+        balls: await balls(db, "WHERE seq>? ORDER BY seq", cursor(url)),
+      };
+    if (p === match + "/leaderboard") return { leaderboard: await board() };
+    if (p === match + "/chat") return { messages: await chats() };
     if (p === match + "/snapshot")
       return {
-        balls: balls("ORDER BY seq DESC LIMIT 150").reverse(),
-        messages: chats(),
-        leaderboard: board(),
+        balls: (await balls(db, "ORDER BY seq DESC LIMIT 150")).reverse(),
+        messages: await chats(),
+        leaderboard: await board(),
         ai: configured,
         key: process.env.VAPID_PUBLIC,
       };
@@ -72,7 +74,7 @@ export async function api(
     if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8)
       fail(400, "Enter a valid email and at least 8 password characters");
     const signup = p.endsWith("signup");
-    const row = db.prepare("SELECT * FROM users WHERE email=?").get(email);
+    const row = await one(db, "SELECT * FROM users WHERE email=?", email);
     const [salt, saved] =
       signup || !row
         ? [randomBytes(16).toString("hex"), ""]
@@ -80,21 +82,28 @@ export async function api(
     const key = (await hash(password, salt, 64)) as Buffer;
     if (signup) {
       if (
-        !db
-          .prepare(
+        !(
+          await run(
+            db,
             "INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,'fan')",
+            field("name", 40),
+            email,
+            salt + ":" + key.toString("hex"),
           )
-          .run(field("name", 40), email, salt + ":" + key.toString("hex"))
-          .changes
+        ).rowsAffected
       )
         fail(409, "Email already registered");
     } else if (!row || !timingSafeEqual(key, Buffer.from(saved, "hex")))
       fail(401, "Invalid login");
-    const user = db
-      .prepare("SELECT id,email,name,role FROM users WHERE email=?")
-      .get(email)!;
+    const user = await one(
+      db,
+      "SELECT id,email,name,role FROM users WHERE email=?",
+      email,
+    );
     const token = randomBytes(32).toString("hex");
-    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
+    await run(
+      db,
+      "INSERT INTO sessions VALUES(?,?,?)",
       digest(token),
       user.id,
       Date.now() + 604800000,
@@ -104,26 +113,24 @@ export async function api(
   if (!p.startsWith(match + "/")) fail(404, "Unknown match");
   if (p === match + "/ask") {
     limit("ask" + ip, 40, 60000);
-    return ask(field("question"), last()!);
+    return ask(field("question"), (await last())!);
   }
-  const user = db
-    .prepare(
-      "SELECT id,role FROM sessions JOIN users ON uid=id WHERE token=? AND expires>?",
-    )
-    .get(
-      digest(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ""),
-      Date.now(),
-    );
+  const user = await one(
+    db,
+    "SELECT id,role FROM sessions JOIN users ON uid=id WHERE token=? AND expires>?",
+    digest(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ""),
+    Date.now(),
+  );
   if (!user) fail(401, "Sign in to participate");
   const uid = user.id;
   if (p === match + "/simulate") {
     if (user.role !== "admin") fail(403, "Admin only");
-    simulate();
+    await simulate();
     return last();
   }
   if (p === match + "/predictions")
-    return atomic(() => {
-      const prev = last()!,
+    return atomic(async (tx) => {
+      const prev = (await last(tx))!,
         s = next(prev.state);
       const { innings, over, bucket, game } = body || {};
       if (
@@ -147,9 +154,17 @@ export async function api(
       )
         fail(409, "Over locked");
       if (
-        !db
-          .prepare("INSERT OR IGNORE INTO picks VALUES(?,?,?,?,?,NULL)")
-          .run(uid, opening ? game : s.game, innings, over, bucket).changes
+        !(
+          await run(
+            tx,
+            "INSERT OR IGNORE INTO picks VALUES(?,?,?,?,?,NULL)",
+            uid,
+            opening ? game : s.game,
+            innings,
+            over,
+            bucket,
+          )
+        ).rowsAffected
       )
         fail(409, "Prediction already saved");
       return { innings, over, bucket };
@@ -159,22 +174,29 @@ export async function api(
     limit("chat-attempt" + uid, 10, 10000);
     if (!(await moderate(text))) fail(422, "Message blocked by moderation");
     limit("chat" + uid, 5, 10000);
-    atomic(() => {
+    await atomic(async (tx) => {
       if (
         Number(
-          db
-            .prepare("SELECT count(*) n FROM chat WHERE uid=? AND at>?")
-            .get(uid, Date.now() - 10000)?.n,
+          (
+            await one(
+              tx,
+              "SELECT count(*) n FROM chat WHERE uid=? AND at>?",
+              uid,
+              Date.now() - 10000,
+            )
+          )?.n,
         ) >= 5
       )
         fail(429, "Please slow down");
-      db.prepare("INSERT INTO chat(uid,text,at) VALUES(?,?,?)").run(
+      await run(
+        tx,
+        "INSERT INTO chat(uid,text,at) VALUES(?,?,?)",
         uid,
         text,
         Date.now(),
       );
     });
-    announce({ type: "chat", messages: chats() });
+    announce({ type: "chat", messages: await chats() });
     return { ok: true };
   }
   if (p === match + "/push") {
@@ -189,7 +211,9 @@ export async function api(
       !body.keys?.p256dh
     )
       fail(400, "Unsupported subscription");
-    db.prepare("INSERT OR REPLACE INTO pushes VALUES(?,?)").run(
+    await run(
+      db,
+      "INSERT OR REPLACE INTO pushes VALUES(?,?)",
       body.endpoint,
       raw,
     );

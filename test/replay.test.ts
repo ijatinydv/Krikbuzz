@@ -4,35 +4,58 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const folder = mkdtempSync(join(tmpdir(), "krikbuzz-test-"));
-process.env.DB_FILE = join(folder, "replay.sqlite");
-test("reopen SQLite at the same cursor, replay across games in order", async (t) => {
-  t.mock.method(Math, "random", () => 0);
-  const original = await import("../server/store.ts");
+
+import { execFileSync } from "node:child_process";
+test("restart in a new process and replay across games and pages", () => {
+  const env = {
+    ...process.env,
+    DB_FILE: join(folder, "replay.sqlite"),
+    TURSO_DATABASE_URL: "",
+    TURSO_AUTH_TOKEN: "",
+  };
+  const run = (body: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+import {tick,db,last,since} from "./server/store.ts"
+Math.random=()=>0
+${body}
+db.close()
+`,
+      ],
+      { env, encoding: "utf8" },
+    );
   try {
-    for (let i = 0; i < 350; i++) original.tick(true);
-    const last = original.last()!;
-    assert.ok(last.game > 1);
-    original.db.close();
-    const reloaded = (await import(
-      "../server/store.ts?reopen" as string
-    )) as typeof original;
-    try {
-      assert.deepEqual(reloaded.last(), last);
-      const next = reloaded.tick(true)!;
-      assert.equal(next.seq, 351);
-      let cursor = 3;
-      for (;;) {
-        const batch = reloaded.since(cursor);
-        if (!batch.length) break;
-        assert.ok(batch.length <= 128);
-        for (const ball of batch) assert.equal(ball.seq, ++cursor);
-      }
-      assert.equal(cursor, 351);
-    } finally {
-      reloaded.db.close();
-    }
+    const original = JSON.parse(
+      run(
+        "for(let i=0;i<350;i++)await tick(true); console.log(JSON.stringify(await last()))",
+      ),
+    );
+    assert.ok(original.game > 1);
+    const result = JSON.parse(
+      run(`
+const restored=await last()
+const next=await tick(true)
+const seq=[]
+for(;;){
+const batch=await since(seq.at(-1)??3)
+if(!batch.length)break
+if(batch.length>128)throw Error("Oversized batch")
+seq.push(...batch.map(b=>b.seq))
+}
+console.log(JSON.stringify({restored,next:next.seq,seq}))
+`),
+    );
+    assert.deepEqual(result.restored, original);
+    assert.equal(result.next, 351);
+    assert.deepEqual(
+      result.seq,
+      Array.from({ length: 348 }, (_, i) => i + 4),
+    );
   } finally {
-    if (original.db.isOpen) original.db.close();
-    rmSync(folder, { recursive: true });
+    rmSync(folder, { recursive: true, maxRetries: 3 });
   }
 });

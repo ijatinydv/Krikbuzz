@@ -3,7 +3,17 @@ import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import * as push from "web-push";
 import { api, cursor } from "./api.ts";
-import { tick, last, since, db, board } from "./store.ts";
+import {
+  tick,
+  last,
+  since,
+  db,
+  board,
+  rows,
+  run,
+  saveBall,
+  persistentRemote,
+} from "./store.ts";
 import { commentaries, configured, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
@@ -31,25 +41,39 @@ function send(ws: WebSocket, data: string) {
   ws.send(data);
 }
 // Keep a single cursor for both replay and live fan-out.
-function drain(ws: WebSocket) {
-  const from = offsets.get(ws);
-  if (from === undefined || ws.readyState !== 1) return;
-  if (ws.bufferedAmount > 512000) {
-    setTimeout(() => drain(ws), 50);
-    return;
+const replaying = new Set<WebSocket>();
+let highWater = (await last())?.seq ?? 0;
+async function drain(ws: WebSocket) {
+  if (replaying.has(ws)) return;
+  replaying.add(ws);
+  try {
+    while (ws.readyState === WebSocket.OPEN) {
+      const from = offsets.get(ws);
+      if (from === undefined || from >= highWater) return;
+      if (ws.bufferedAmount > 512000) {
+        await new Promise((r) => setTimeout(r, 50));
+        continue;
+      }
+      const batch = await since(from);
+      if (!batch.length) throw Error("Replay gap");
+      for (const b of batch) {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        send(ws, JSON.stringify({ type: "ball", ...b }));
+        offsets.set(ws, b.seq);
+      }
+    }
+  } catch {
+    ws.terminate();
+  } finally {
+    replaying.delete(ws);
   }
-  const batch = since(from);
-  for (const b of batch) {
-    send(ws, JSON.stringify({ type: "ball", ...b }));
-    offsets.set(ws, b.seq);
-  }
-  if (batch.length === 128) setImmediate(() => drain(ws));
 }
 function broadcast(event: { type?: string; seq?: number }) {
+  if (event.type === "ball") highWater = Math.max(highWater, event.seq!);
   const data = JSON.stringify(event);
   for (const [ws, seq] of offsets) {
     if (event.type === "ball") {
-      if (seq >= event.seq!) continue;
+      if (replaying.has(ws) || seq >= event.seq!) continue;
       if (seq + 1 !== event.seq) {
         drain(ws);
         continue;
@@ -99,10 +123,7 @@ async function enrichBatch() {
     const commentary = lines[i];
     if (!commentary) continue;
     const updated = { ...b, commentary, assisted: true };
-    db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
-      JSON.stringify(updated),
-      b.seq,
-    );
+    await saveBall(updated);
     announce({
       type: "commentary",
       seq: b.seq,
@@ -117,7 +138,7 @@ if (configured)
 
 async function enrich(b: Ball) {
   if (b.result === "W" && env.VAPID_PRIVATE)
-    for (const row of db.prepare("SELECT * FROM pushes").all()) {
+    for (const row of await rows(db, "SELECT * FROM pushes")) {
       void push
         .sendNotification(
           JSON.parse(String(row.subscription)),
@@ -126,15 +147,16 @@ async function enrich(b: Ball) {
         )
         .catch((err) => {
           if ([404, 410].includes(err.statusCode))
-            db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
+            void run(
+              db,
+              "DELETE FROM pushes WHERE endpoint=?",
+              row.endpoint,
+            ).catch(console.error);
         });
     }
   if (b.state.ended) {
     b.summary = await highlights(b);
-    db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
-      JSON.stringify(b),
-      b.seq,
-    );
+    await saveBall(b);
     announce({
       type: "commentary",
       seq: b.seq,
@@ -144,27 +166,35 @@ async function enrich(b: Ball) {
   }
   if (configured) pending.push(b);
 }
-function simulate(force = true) {
-  const b = tick(force);
+let nextAt = 0;
+async function simulate(force = true) {
+  const b = await tick(force);
   if (!b) return;
+  nextAt = b.at + 2390;
   announce({ type: "ball", ...b });
-  if (b.state.ended || (b.legal && b.state.legal % 6 === 0))
-    announce({ type: "board", leaderboard: board() });
   void enrich(b).catch(console.error);
+  if (b.state.ended || (b.legal && b.state.legal % 6 === 0))
+    announce({ type: "board", leaderboard: await board() });
 }
-simulate(false);
-setInterval(() => {
+async function pump() {
   try {
-    simulate(false);
+    await simulate(false);
   } catch (e) {
     console.error(e);
   }
-}, 200);
+  setTimeout(pump, Math.max(120, nextAt - Date.now()));
+}
+await pump();
 if (pub)
-  setInterval(() => {
-    const seq = last()?.seq || 0;
-    for (const [ws, n] of offsets) if (n < seq) drain(ws);
+  setInterval(async () => {
+    try {
+      highWater = Math.max(highWater, (await last())?.seq ?? 0);
+      for (const [ws, n] of offsets) if (n < highWater) void drain(ws);
+    } catch (e) {
+      console.error(e);
+    }
   }, 500);
+console.log("Storage:", persistentRemote ? "Turso" : "local SQLite");
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
@@ -197,7 +227,7 @@ server.on("upgrade", (req, socket, head) => {
         ? void app.getUpgradeHandler()(req, socket, head)
         : socket.destroy();
     const n = cursor(url);
-    if (url.searchParams.get("matchId") !== "demo" || n > (last()?.seq || 0))
+    if (url.searchParams.get("matchId") !== "demo" || n > highWater)
       return socket.destroy();
     hub.handleUpgrade(req, socket, head, (ws) => {
       offsets.set(ws, n);

@@ -1,13 +1,47 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+  createClient,
+  type Client,
+  type Transaction,
+  type InValue,
+} from "@libsql/client";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { deliver, bucket, points, type Ball } from "./cricket.ts";
+
+const remote = process.env.TURSO_DATABASE_URL?.trim();
+const token = process.env.TURSO_AUTH_TOKEN?.trim();
+if (Boolean(remote) !== Boolean(token))
+  throw Error("Both Turso settings are required");
+if (remote && !/^(libsql|https):\/\/[a-z0-9.-]+\.turso\.io\/?$/i.test(remote))
+  throw Error("Use the database URL from Turso");
 const file = process.env.DB_FILE || "data/live.sqlite";
-if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
-export const db = new DatabaseSync(file);
-db.exec(`
-PRAGMA busy_timeout=5000;
-PRAGMA journal_mode=WAL;
+if (!remote && file !== ":memory:")
+  mkdirSync(dirname(file), { recursive: true });
+export const persistentRemote = !!remote;
+export const db = createClient({
+  url:
+    remote ||
+    "file:" +
+      encodeURI(file).replaceAll("#", "%23").replaceAll("?", "%3F") +
+      (file === ":memory:" ? "?cache=shared" : ""),
+  authToken: token,
+});
+type Connection = Client | Transaction;
+export async function rows(c: Connection, sql: string, ...args: InValue[]) {
+  return (await c.execute({ sql, args })).rows;
+}
+export async function one(c: Connection, sql: string, ...args: InValue[]) {
+  return (await rows(c, sql, ...args))[0];
+}
+export async function run(c: Connection, sql: string, ...args: InValue[]) {
+  return c.execute({ sql, args });
+}
+if (!remote)
+  await db.executeMultiple(
+    "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;",
+  );
+await db.executeMultiple(`
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,game INTEGER,innings INTEGER,over INTEGER,at INTEGER,payload TEXT);
@@ -16,43 +50,60 @@ CREATE TABLE IF NOT EXISTS picks(uid INTEGER,game INTEGER,innings INTEGER,over I
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INTEGER,text TEXT,at INTEGER);
 CREATE TABLE IF NOT EXISTS pushes(endpoint TEXT PRIMARY KEY,subscription TEXT);
 `);
-export function atomic<T>(fn: () => T) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const value = fn();
-    db.exec("COMMIT");
-    return value;
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
+
+// Serialize local writers before taking a database write lock, including after an error.
+let writer: Promise<unknown> = Promise.resolve();
+export function atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+  const task = writer.then(async () => {
+    const tx = await db.transaction("write");
+    try {
+      const result = await fn(tx);
+      await tx.commit();
+      return result;
+    } finally {
+      tx.close();
+    }
+  });
+  writer = task.catch(() => {});
+  return task;
 }
-export function balls(where: string, ...args: number[]): Ball[] {
-  return db
-    .prepare("SELECT seq,payload FROM balls " + where)
-    .all(...args)
-    .map((r) => ({ ...JSON.parse(String(r.payload)), seq: r.seq }));
+export const pack = (ball: object) => deflateRawSync(JSON.stringify(ball));
+export async function balls(
+  c: Connection,
+  where: string,
+  ...args: number[]
+): Promise<Ball[]> {
+  return (await rows(c, "SELECT seq,payload FROM balls " + where, ...args)).map(
+    (r) => {
+      const payload =
+        typeof r.payload === "string"
+          ? r.payload
+          : inflateRawSync(Buffer.from(r.payload as ArrayBuffer)).toString();
+      return { ...JSON.parse(payload), seq: Number(r.seq) };
+    },
+  );
 }
-export const last = () =>
-  balls("ORDER BY seq DESC LIMIT 1")[0] as Ball | undefined;
-export const since = (seq: number) =>
-  balls("WHERE seq>? ORDER BY seq LIMIT 128", seq);
+export const last = async (c: Connection = db) =>
+  (await balls(c, "ORDER BY seq DESC LIMIT 1"))[0] as Ball | undefined;
+export const since = (seq: number, limit = 128) =>
+  balls(db, "WHERE seq>? ORDER BY seq LIMIT ?", seq, limit);
 export const board = () =>
-  db
-    .prepare(
-      "SELECT uid,name,sum(points) points FROM picks JOIN users ON users.id=uid WHERE points IS NOT NULL GROUP BY uid ORDER BY points DESC,uid LIMIT 50",
-    )
-    .all();
-export const chats = () =>
-  db
-    .prepare(
+  rows(
+    db,
+    "SELECT uid,name,sum(points) points FROM picks JOIN users ON users.id=uid WHERE points IS NOT NULL GROUP BY uid ORDER BY points DESC,uid LIMIT 50",
+  );
+export const chats = async () =>
+  (
+    await rows(
+      db,
       "SELECT chat.id,name,text,at FROM chat JOIN users ON users.id=uid ORDER BY chat.id DESC LIMIT 50",
     )
-    .all()
-    .reverse();
+  ).reverse();
+export const saveBall = (b: Ball) =>
+  run(db, "UPDATE balls SET payload=? WHERE seq=?", pack(b), b.seq);
 export function tick(force = false) {
-  return atomic(() => {
-    const prev = last();
+  return atomic(async (tx) => {
+    const prev = await last(tx);
     if (!force && prev && Date.now() - prev.at < 2300) return;
     const b = deliver(prev?.state);
     const { game, innings, over, result, batter, bowler } = b;
@@ -71,28 +122,46 @@ export function tick(force = false) {
       }[result] || result + " run" + (result === 1 ? "" : "s"));
     const at = Date.now();
     const payload = { ...b, at, commentary };
-    const seq = Number(
-      db
-        .prepare(
-          "INSERT INTO balls(game,innings,over,at,payload) VALUES(?,?,?,?,?)",
-        )
-        .run(game, innings, over, at, JSON.stringify(payload)).lastInsertRowid,
+
+    const seq = (prev?.seq ?? 0) + 1;
+    await run(
+      tx,
+      "INSERT INTO balls(seq,game,innings,over,at,payload) VALUES(?,?,?,?,?,?)",
+      seq,
+      game,
+      innings,
+      over,
+      at,
+      pack(payload),
     );
     if (b.state.ended || (b.legal && b.state.legal % 6 === 0)) {
-      const total = balls(
-        "WHERE game=? AND innings=? AND over=?",
+      const total = (
+        await balls(
+          tx,
+          "WHERE game=? AND innings=? AND over=?",
+          game,
+          innings,
+          over,
+        )
+      ).reduce((n, x) => n + x.runs, 0);
+      const actual = bucket(total);
+      await run(
+        tx,
+        "UPDATE picks SET points=CASE bucket WHEN '0-5' THEN ? WHEN '6-10' THEN ? ELSE ? END WHERE game=? AND innings=? AND over=?",
+        points("0-5", actual),
+        points("6-10", actual),
+        points("11+", actual),
         game,
         innings,
         over,
-      ).reduce((n, x) => n + x.runs, 0);
-      for (const choice of ["0-5", "6-10", "11+"])
-        db.prepare(
-          "UPDATE picks SET points=? WHERE game=? AND innings=? AND over=? AND bucket=?",
-        ).run(points(choice, bucket(total)), game, innings, over, choice);
+      );
       if (b.state.ended)
-        db.prepare(
+        await run(
+          tx,
           "DELETE FROM picks WHERE game=? AND innings=? AND points IS NULL",
-        ).run(game, innings);
+          game,
+          innings,
+        );
     }
     return { ...payload, seq } as Ball;
   });

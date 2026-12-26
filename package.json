@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
+    "@libsql/client": "0.18.0",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
