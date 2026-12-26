@@ -73,7 +73,7 @@ Helper routes used by the UI: `GET /api/matches/demo/snapshot`, `GET /api/matche
 | M3 Realtime | WebSocket fan-out and ordered reconnect replay |
 | M4 Predictions | Next-over buckets, lock at over start, 10 / 3 / 0 scoring |
 | M5 Chat | Realtime chat, 5 messages / 10 s, denylist plus AI moderation |
-| M6 AI | Immediate factual commentary, batched GPT-6 Luna enrichment for every delivery, grounded Ask the match |
+| M6 AI | Immediate factual commentary, batched GPT-6 Luna enrichment while a fan is connected, grounded Ask the match |
 | M7 UI | Mobile-first layout, loading, empty and error states |
 | G1 Redis | Implemented, optional. A two-instance production deployment is not verified |
 | G2 Recap | Three factual innings highlights |
@@ -85,14 +85,14 @@ Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball facts and three allowed phrases | Each delivery is stored with factual local text immediately, then queued. Every 10 seconds a batch of up to 12 deliveries is sent. The model returns phrase indices. Invalid output keeps the factual fallback |
+| Commentary | Ball facts and three allowed phrases | Each delivery is stored with factual local text immediately. While at least one live WebSocket viewer is connected, deliveries are queued and every 10 seconds a batch of up to 12 is sent. The model returns phrase indices. Invalid output keeps the factual fallback |
 | Ask | Question text | Maps intent to stored stats and evidence when a user asks |
 | Chat | Message text | Allow or block after a local denylist when a user posts |
-| Recap | Verified innings facts | Chooses a lead highlight; the server writes the three facts |
+| Recap | Verified innings facts | Chooses a lead highlight while a fan is connected; otherwise the server writes the three facts directly |
 
 The model cannot write scores. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
 
-Background commentary currently runs even when nobody is watching, so a live demo can keep enriching deliveries. That uses metered OpenAI calls for as long as the process is up.
+The demo match keeps running with no viewers. Background commentary and model-assisted recaps stop when the last live socket disconnects or goes stale. Health checks and Render keep-alive requests do not count as viewers. Idle deliveries keep factual commentary and are not queued for later paid processing. Ask the Match and chat moderation still call the model when a user asks or posts.
 
 Development also used Cursor, Codex and Grok to implement, test and document the project. The running product calls OpenAI only through the constrained adapter in `server/openai.ts`.
 
@@ -123,7 +123,7 @@ Without Turso settings, the server stores data in `DB_FILE` (default `data/live.
 | `npm run browser -- <url>` | Responsive layout, Ask, catch-up and offline reload |
 | `node scripts/bonus.mjs <url>` | Synthetic voice Ask and injected push display |
 
-`OPENAI_API_KEY` enables GPT-6 Luna. Without a key, commentary and Ask use local fallbacks, and chat uses the denylist only.
+`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary runs only while a fan is on the match WebSocket. Without a key, commentary and Ask use local fallbacks, and chat uses the denylist only.
 
 ## Deploy
 

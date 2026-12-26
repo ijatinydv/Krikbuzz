@@ -17,7 +17,7 @@ npm run verify:ai
 Results from this pass:
 
 - `npm run check` passed
-- `npm test` passed 8/8
+- `npm test` passed 12/12, including viewer-gated background AI with a mocked OpenAI server
 - `npm run build` passed
 - `npm run check:history` found no secrets in git history
 - `npm run verify:ai` passed grounding, commentary, clean chat, non-denylisted abuse rejection, historical refusal and three recap facts
@@ -81,4 +81,5 @@ Delivery 12 was read from `GET /api/matches/demo/balls?since=11` without printin
 
 - Render Free can sleep. The keep-alive requests do not guarantee uptime through 31 January 2027.
 - Ask the match answers current-innings questions only.
-- Background commentary continues while the process is up, including with no viewers, and uses metered OpenAI calls.
+- Background commentary and model-assisted recaps run only while a live WebSocket viewer is connected. Idle simulation keeps factual commentary and does not enqueue those deliveries for later paid processing.
+- Ask the Match and chat moderation still call OpenAI when a user asks or posts.
