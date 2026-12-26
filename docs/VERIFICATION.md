@@ -89,23 +89,23 @@ Local mocked OpenAI checks passed in `npm test`. The idle server test starts `--
 - idle deliveries stay unassisted
 - reconnect resumes commentary without draining an idle backlog
 
-Commits `1198459` and `cc20757` were pushed to `main` at 2026-12-26T04:02:28Z. Production was then observed without opening a match WebSocket:
+Commits `1198459` and `cc20757` were pushed to `main` at 2026-12-26T04:02:28Z. Commit `1e129f4` followed later. Production was then observed without opening a match WebSocket:
 
 | Check | Result |
 | --- | --- |
 | Health | `{ "status": "ok" }` |
-| Observation window | 2026-12-26T03:55:44Z to 2026-12-26T05:05:25Z |
-| Deliveries in that window | seq 701 to 2446, 1747 balls |
-| Longest gap between deliveries | 2598 ms |
-| Process restart after the push | not observed |
-| Settled deliveries after the push | remained AI-assisted |
+| Observation window | 2026-12-26T03:55:44Z to 2026-12-26T05:54:52Z |
+| Deliveries in that window | seq 701 to 3686, 2986 balls |
+| Longest gap between deliveries | 2626 ms |
+| Process restart after the pushes | not observed |
+| Settled deliveries after the pushes | almost all remained AI-assisted |
 
-The live Render process kept the previous always-on commentary cadence through that window. Idle production gating is therefore not verified yet. Render dashboard logs were not available without signing in.
+Two short unassisted runs, seq 893–901 and 3197–3204, did not coincide with a cadence gap. The live Render process kept the previous always-on commentary pattern through that window. Idle production gating is therefore not verified yet. Render dashboard logs were not available without signing in.
 
 ## Remaining limits
 
 - Render Free can sleep. The keep-alive requests do not guarantee uptime through 31 January 2027.
 - Ask the match answers current-innings questions only.
 - Background commentary and model-assisted recaps run only while a live WebSocket viewer is connected. Idle simulation keeps factual commentary and does not enqueue those deliveries for later paid processing.
-- Production idle gating still needs a Render restart onto `cc20757` or later. Until that restart, the live host can keep the previous always-on commentary process.
+- Production idle gating still needs a Render restart onto current `main`. Until that restart, the live host can keep the previous always-on commentary process.
 - Ask the Match and chat moderation still call OpenAI when a user asks or posts.
