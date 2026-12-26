@@ -85,10 +85,10 @@ Background models: `krikbuzz-commentary-ranker-v2` and `krikbuzz-highlight-ranke
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball result, players, scoreboard notation, free hit, score, phase and recent stored deliveries | A local candidate ranker selects one eligible grounded line. The line is stored with `commentarySource: "local-ml"` before broadcast |
+| Commentary | Ball result, players, scoreboard notation, free hit, score, phase, partnership state and recent deliveries | A local candidate ranker selects one eligible grounded line. The line is stored with `commentarySource: "local-ml"` before broadcast |
 | Ask | Question text | GPT-6 Luna maps intent to stored stats and evidence when a user asks |
 | Chat | Message text | Local denylist, then GPT-6 Luna allow/block when a user posts |
-| Recap | Verified innings facts | A local logistic ranker stores three semantically distinct highlights when an innings ends |
+| Recap | Verified innings aggregates | A local logistic ranker stores three highlights with distinct fact identities when an innings ends |
 
 The local models cannot write scores or invent shot details. Delivery labels use cricket notation such as `0.1` and `19.6`. Retrain with `npm run train:local-ai`. Held-out metrics are in `models/evaluation.json` and [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). Usage boundaries are in [docs/AI_USAGE.md](docs/AI_USAGE.md). Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
 

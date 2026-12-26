@@ -18,11 +18,11 @@ npm run eval:local-ai
 Results from this pass:
 
 - `npm run check` passed
-- `npm test` passed 24/24, including delivery notation, free-hit carry, milestone/chase/all-out/tie commentary, semantic highlight diversity, inference fallback, mocked OpenAI isolation and restart replay
+- `npm test` passed 33/33, including partnership tracking beyond 12 deliveries, extras and boundary milestones, restart persistence, streak eligibility, free-hit carry, winning extras, tied and zero-run recaps, failed-chase margins, inference fallback, mocked OpenAI isolation and restart replay
 - `npm run build` passed
 - `npm run check:history` found no secrets in git history before the new commits
-- `npm run train:local-ai` retrained both v2 rankers. Commentary held-out editorial agreement 0.631 on 2,837 deliveries from unseen matches. Highlight held-out mean overlap 0.958 and semantic diversity 1.00 on 24 innings
-- `npm run eval:local-ai` simulated 100 complete matches and 25,084 deliveries. Commentary coverage 100%. Local ML share 100%. Factual errors detected 0. Notation errors 0. Consecutive identical template rate 0.38%. Semantic highlight duplicates 0. Median / p95 inference latency 0.032 ms / 0.076 ms. Heap about 12.2 MB
+- `npm run train:local-ai` retrained both v2 rankers. Commentary held-out editorial agreement 0.626 on 2,837 deliveries. Highlight held-out mean overlap 0.958 and semantic diversity 1.00 on 24 innings
+- `npm run eval:local-ai` simulated 100 complete matches and 25,234 deliveries with a seeded RNG. Commentary coverage 100%. Local ML share 100%. Factual errors 0. Partnership milestone errors 0 / 222. Incorrect streak statements 0. Notation errors 0. Consecutive identical template rate 0.36%. Semantic highlight duplicates 0. Median / p95 / max inference latency 0.049 ms / 0.107 ms / 6.97 ms. Heap about 14.0 MB
 
 `npm run verify:ai` was not run in this pass, to avoid unnecessary paid OpenAI requests.
 
@@ -43,15 +43,24 @@ Results from this pass:
 
 A one-viewer case was not isolated as its own assertion. The 50-socket case covers concurrent spectators.
 
+## Local realtime benchmark
+
+Two `npm run load -- http://127.0.0.1:3470` runs against a local production-mode `--api-only` server:
+
+| Run | Handshakes | Ordered samples | maxUpperMs | Replay | Live after replay |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 39 ms | 300 | 10 | 6 | true |
+| 2 | 29 ms | 300 | 11 | 6 | true |
+
+Handshake duration is reported separately from live delivery latency. The benchmark definition was not changed.
+
 ## Local UI
 
-`npm run browser -- http://127.0.0.1:3460` passed responsive widths 1440 / 820 / 390 / 320, local Ask fallback, Smart Catch-Up and offline reload.
-
-A separate browser pass confirmed live commentary wrapping at 320, 390, 820 and 1440, scoreboard notation such as `0.1` and `3.6`, and the scorecard table. An innings recap was not visible in that browser pass because the local innings had not yet ended. Recap content was checked in unit tests and simulated innings.
+`npm run browser -- http://127.0.0.1:3460` passed responsive widths 1440 / 820 / 390 / 320, local Ask fallback, Smart Catch-Up and offline reload in the previous pass. This pass did not redesign the UI.
 
 ## Production status
 
-This pass pushed source to `main`. Production deployment of the new commentary and highlight rankers was not verified. The previous production notes below remain historical.
+This pass has not yet recorded a production deploy of the partnership, commentary, highlight and hot-path changes. Production notes below remain historical until that deploy is confirmed.
 
 ## Earlier production persistence across redeploy
 
@@ -90,7 +99,7 @@ Earlier `node scripts/check-live.mjs https://krikbuzz-ndxl.onrender.com` runs pa
 }
 ```
 
-That benchmark was not re-run in this pass.
+That earlier 303 ms result predates the current hot-path changes.
 
 ## Remaining limits
 
@@ -99,4 +108,4 @@ That benchmark was not re-run in this pass.
 - Local commentary is learned ranking over grounded templates, not free-form generation.
 - Held-out commentary agreement is about 0.63 because several eligible lines can fit the same ball. That figure is not a human quality score.
 - Ask the Match and chat moderation still call OpenAI when a user asks or posts.
-- After this change is pushed, Render must deploy it before the live host serves the v2 commentary.
+- After this change is pushed, Render must deploy it before production evidence can be updated.

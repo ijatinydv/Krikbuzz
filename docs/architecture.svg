@@ -25,7 +25,7 @@
   <text x="640" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">replay missed seq</text>
   <rect x="760" y="300" width="196" height="92" rx="12" fill="#f3f0ff"/>
   <text x="858" y="338" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">Simulator</text>
-  <text x="858" y="362" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">demo match, ball</text>
+  <text x="858" y="362" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">incremental match state</text>
   <text x="858" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">about every 2.3 s</text>
 
   <rect x="48" y="268" width="210" height="128" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>

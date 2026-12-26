@@ -20,8 +20,8 @@ Ask the Match and chat moderation still call OpenAI when a user submits a questi
 
 ## What each model may see
 
-- Commentary ranker: current delivery facts, post-ball score, and recent stored deliveries from the same innings.
-- Highlight ranker: verified innings totals, batting figures, and facts derived from stored deliveries such as powerplay score or best bowling figures.
+- Commentary ranker: current delivery facts, post-ball score, persisted partnership state, and a bounded recent-delivery buffer from the same innings.
+- Highlight ranker: verified innings aggregates persisted on the match state, including score, batting figures, bowling figures, powerplay, extras, dots and best partnership.
 - Ask the Match: the question text. The server computes every number from the stored snapshot.
 - Chat moderation: the message text.
 
