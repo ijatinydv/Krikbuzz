@@ -20,7 +20,10 @@ test("local commentary covers every closely spaced delivery without OpenAI", asy
   assert.equal(fetches, 0);
   assert.match(lines[3]!, /four/i);
   assert.match(lines[5]!, /wicket|out/i);
-  assert.match((await commentary(batch[0]))!, /R Sharma|Dot|no run|nothing/i);
+  assert.match(
+    (await commentary(batch[0]))!,
+    /R Sharma|Dot|no run|nothing|quiet/i,
+  );
   const ended = { ...batch[0], state: { ...batch[0].state, ended: true } };
   assert.equal((await highlights(ended)).length, 3);
 });

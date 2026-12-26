@@ -1,6 +1,7 @@
 import type { Ball } from "./cricket.ts";
 import { complete, configured } from "./openai.ts";
 import { localCommentary, localHighlights } from "./local-ai.ts";
+
 export { configured };
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(

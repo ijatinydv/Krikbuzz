@@ -9,10 +9,10 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { deliver, bucket, points, type Ball } from "./cricket.ts";
 import {
+  commentaryDecision,
   commentaryProvenance,
+  highlightDecision,
   highlightProvenance,
-  localCommentary,
-  localHighlights,
 } from "./local-ai.ts";
 
 function setting(value?: string) {
@@ -134,15 +134,41 @@ export function tick(force = false) {
     if (!force && prev && Date.now() - prev.at < minGap) return;
     const b = deliver(prev?.state);
     const { game, innings, over } = b;
-    const commentary = localCommentary(b);
+    const recent = (
+      await balls(
+        tx,
+        "WHERE game=? AND innings=? ORDER BY seq DESC LIMIT 12",
+        game,
+        innings,
+      )
+    ).reverse();
+    const decision = commentaryDecision(
+      { ...b, seq: (prev?.seq ?? 0) + 1 },
+      recent,
+    );
     const at = Date.now();
+    const summary = b.state.ended
+      ? highlightDecision(b, [
+          ...(await balls(
+            tx,
+            "WHERE game=? AND innings=? ORDER BY seq",
+            game,
+            innings,
+          )),
+          b,
+        ])
+      : undefined;
     const payload = {
       ...b,
       at,
-      commentary,
-      ...commentaryProvenance(),
-      ...(b.state.ended
-        ? { summary: localHighlights(b), ...highlightProvenance() }
+      commentary: decision.text,
+      commentaryTemplate: decision.template,
+      ...commentaryProvenance(decision.source),
+      ...(summary
+        ? {
+            summary: summary.lines,
+            ...highlightProvenance(summary.source),
+          }
         : {}),
     };
 
