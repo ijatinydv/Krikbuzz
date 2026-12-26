@@ -20,6 +20,7 @@ import MatchBall from "./MatchBall";
 import { Crease } from "./Crease";
 import Stadium from "./Stadium";
 import { buckets, type Ball } from "../server/cricket";
+import { deliveryNotation } from "../server/format";
 
 const tabs = ["Live feed", "Scorecard", "Leaderboard", "Ask the match"];
 const icons = [Activity, ChartNoAxesColumn, Trophy, Sparkles];
@@ -375,7 +376,7 @@ export default function Home() {
                   {missed.map((x) => (
                     <p key={x.seq}>
                       <b>
-                        {x.over - 1}.{x.delivery}
+                        {deliveryNotation(x.over, x.delivery)}
                       </b>{" "}
                       · {x.commentary} · {x.state.runs}/{x.state.wickets}
                     </p>
@@ -422,7 +423,7 @@ export default function Home() {
                       }
                     >
                       <small>
-                        {a.over - 1}.{a.delivery}
+                        {deliveryNotation(a.over, a.delivery)}
                       </small>
                       <Mark b={a} />
                       <div>

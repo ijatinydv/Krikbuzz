@@ -7,6 +7,16 @@ test("extras and protected delivery", () => {
   const s = play(["Nb", "Wd", "W", 4]);
   assert.deepEqual([s.overs, s.runs, s.wickets, s.runRate], ["0.2", 6, 0, 18]);
 });
+test("free hit carries over a wide and clears after a legal ball", () => {
+  const afterNoBall = deliver(start(), "Nb").state;
+  assert.equal(afterNoBall.free, true);
+  const afterWide = deliver(afterNoBall, "Wd");
+  assert.equal(afterWide.freeHit, true);
+  assert.equal(afterWide.state.free, true);
+  const afterLegal = deliver(afterWide.state, 0);
+  assert.equal(afterLegal.freeHit, true);
+  assert.equal(afterLegal.state.free, false);
+});
 test("end of over and odd run cancel rotations", () =>
   assert.equal(play([0, 0, 0, 0, 0, 1]).striker, 0));
 test("all out then target and loop", () => {

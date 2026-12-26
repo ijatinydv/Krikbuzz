@@ -428,11 +428,12 @@ h3 svg {
   border-bottom: 1px solid var(--line);
 }
 .delivery small:first-child {
-  width: 32px;
+  width: 36px;
 }
 .delivery p {
   margin: 4px 0 0;
   color: var(--dim);
+  overflow-wrap: anywhere;
 }
 .chat h3 {
   border-bottom: 1px solid var(--line);
@@ -666,7 +667,7 @@ footer {
     padding: 14px 0;
   }
   .delivery small:first-child {
-    width: 26px;
+    width: 32px;
   }
   .messages {
     height: 46dvh;

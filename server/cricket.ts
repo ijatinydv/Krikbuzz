@@ -31,7 +31,8 @@ export type Ball = ReturnType<typeof deliver> & {
   assisted?: boolean;
   commentarySource?: "local-ml" | "factual";
   commentaryModel?: string;
-  summarySource?: "local-ml";
+  commentaryTemplate?: string;
+  summarySource?: "local-ml" | "factual";
   summaryModel?: string;
 };
 const teams = [
@@ -132,5 +133,6 @@ export function deliver(previous?: State, outcome?: string | number) {
   s.overs = Math.floor(s.legal / 6) + "." + (s.legal % 6);
   s.ended =
     s.legal === 120 || s.wickets === 10 || s.runs > (s.first?.runs ?? Infinity);
+  if (s.ended) s.free = false;
   return { ...ball, state: s };
 }
