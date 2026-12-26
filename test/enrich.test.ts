@@ -1,17 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shouldEnrichBackground } from "../server/ai.ts";
-
-test("background commentary and recap call the model only when a fan is connected", () => {
-  assert.equal(shouldEnrichBackground(0), false);
-  assert.equal(shouldEnrichBackground(1), true);
-  assert.equal(shouldEnrichBackground(12), true);
-});
-
-test("background commentary calls the model at most once every 10 seconds", () => {
-  const now = 20_000;
-  assert.equal(shouldEnrichBackground(1, 0, now), true);
-  assert.equal(shouldEnrichBackground(1, now - 9_999, now), false);
-  assert.equal(shouldEnrichBackground(1, now - 10_000, now), true);
-  assert.equal(shouldEnrichBackground(0, 0, now), false);
+import { deliver } from "../server/cricket.ts";
+test("one model selection per delivery without dropping closely spaced balls", async (t) => {
+  process.env.OPENAI_API_KEY = "mock-only";
+  const { commentaries } = await import("../server/ai.ts");
+  const batch = [0, 1, 2, 4, 6, "W", "Nb", "Wd"].map((outcome, i) => ({
+    ...deliver(undefined, outcome),
+    at: i * 2400,
+    seq: i + 1,
+    commentary: "fallback",
+  }));
+  let content = "[0,1,0,0,2,1,0,0]";
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ choices: [{ message: { content } }] }),
+  );
+  const lines = await commentaries(batch);
+  assert.equal(lines.filter(Boolean).length, 8);
+  assert.match(lines[3]!, /Four!/);
+  assert.match(lines[5]!, /Out!/);
+  content = "[1,0]";
+  assert.deepEqual(await commentaries(batch), []);
+  content = "[999]";
+  assert.equal((await commentaries(batch.slice(0, 1)))[0], undefined);
 });

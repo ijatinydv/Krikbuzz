@@ -4,11 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import * as push from "web-push";
 import { api, cursor } from "./api.ts";
 import { tick, last, since, db, board } from "./store.ts";
-import {
-  commentary as generate,
-  highlights,
-  shouldEnrichBackground,
-} from "./ai.ts";
+import { commentaries, configured, highlights } from "./ai.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
@@ -94,7 +90,31 @@ if (env.VAPID_PRIVATE && env.VAPID_PUBLIC)
     env.VAPID_PUBLIC,
     env.VAPID_PRIVATE,
   );
-let lastCommentaryAt = 0;
+const pending: Ball[] = [];
+async function enrichBatch() {
+  const batch = pending.splice(0, 12);
+  if (!batch.length) return;
+  const lines = await commentaries(batch);
+  for (const [i, b] of batch.entries()) {
+    const commentary = lines[i];
+    if (!commentary) continue;
+    const updated = { ...b, commentary, assisted: true };
+    db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
+      JSON.stringify(updated),
+      b.seq,
+    );
+    announce({
+      type: "commentary",
+      seq: b.seq,
+      commentary,
+      assisted: true,
+      summary: b.summary,
+    });
+  }
+}
+if (configured)
+  setInterval(() => void enrichBatch().catch(console.error), 10000);
+
 async function enrich(b: Ball) {
   if (b.result === "W" && env.VAPID_PRIVATE)
     for (const row of db.prepare("SELECT * FROM pushes").all()) {
@@ -109,27 +129,20 @@ async function enrich(b: Ball) {
             db.prepare("DELETE FROM pushes WHERE endpoint=?").run(row.endpoint);
         });
     }
-  // Commentary and innings recap call the model only while a fan is watching, at most every 10s.
-  if (
-    !shouldEnrichBackground(
-      offsets.size,
-      b.state.ended ? 0 : lastCommentaryAt,
-    )
-  )
-    return;
-  lastCommentaryAt = Date.now();
-  const [generated, summary] = await Promise.all([
-    generate(b),
-    b.state.ended ? highlights(b) : undefined,
-  ]);
-  if (!generated && !summary) return;
-  const commentary = generated ?? b.commentary,
-    assisted = Boolean(generated);
-  db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
-    JSON.stringify({ ...b, commentary, summary, assisted }),
-    b.seq,
-  );
-  announce({ type: "commentary", seq: b.seq, commentary, summary, assisted });
+  if (b.state.ended) {
+    b.summary = await highlights(b);
+    db.prepare("UPDATE balls SET payload=? WHERE seq=?").run(
+      JSON.stringify(b),
+      b.seq,
+    );
+    announce({
+      type: "commentary",
+      seq: b.seq,
+      commentary: b.commentary,
+      summary: b.summary,
+    });
+  }
+  if (configured) pending.push(b);
 }
 function simulate(force = true) {
   const b = tick(force);
@@ -201,6 +214,9 @@ server.listen(port, host, () =>
   console.log("Krikbuzz Live listening on port " + port),
 );
 if (env.RENDER_EXTERNAL_URL)
-  setInterval(() => {
-    void fetch(env.RENDER_EXTERNAL_URL + "/api/health").catch(() => {});
-  }, 8 * 60 * 1000).unref();
+  setInterval(
+    () => {
+      void fetch(env.RENDER_EXTERNAL_URL + "/api/health").catch(() => {});
+    },
+    8 * 60 * 1000,
+  ).unref();

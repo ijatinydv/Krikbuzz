@@ -1,13 +1,6 @@
 import type { Ball } from "./cricket.ts";
 import { complete, configured } from "./openai.ts";
 export { configured };
-export function shouldEnrichBackground(
-  connectedFans: number,
-  lastAt = 0,
-  now = Date.now(),
-) {
-  return connectedFans > 0 && now - lastAt >= 10_000;
-}
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(
     task + " Return exactly one of " + JSON.stringify(choices),
@@ -46,23 +39,48 @@ const phrases: Record<string, string[]> = {
     "One extra for a no-ball",
   ],
 };
-export async function commentary(b: Ball) {
-  const options = phrases[b.result];
-  if (!options) return;
-  const clause = await select(
-    "Write a short live cricket call for this delivery. Choose a fitting phrase.",
-    {
-      batter: b.batter,
-      bowler: b.bowler,
-      result: b.result,
-      over: b.over,
-      freeHit: b.freeHit,
-    },
-    options,
+// Bind each selection to its own delivery. Model output never becomes a score.
+export async function commentaries(batch: Ball[]) {
+  if (!batch.length) return [];
+  const facts = batch.map((b) => ({
+    batter: b.batter,
+    bowler: b.bowler,
+    freeHit: b.freeHit,
+    over: b.over,
+    result: b.result,
+    options: phrases[b.result],
+  }));
+  const raw = await complete(
+    "For each cricket delivery select the best commentary from its options. Vary the choices. Reply with only a JSON array of zero-based integer indices, exactly one per delivery in order. Example for three deliveries: [1,0,2].",
+    facts,
   );
-  if (!clause) return;
-  const punctuation = ["W", 4, 6].includes(b.result) ? "!" : ".";
-  return b.bowler + " to " + b.batter + " — " + clause + punctuation;
+  let selections: unknown;
+  try {
+    selections = JSON.parse(raw || "null");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(selections) || selections.length !== batch.length)
+    return [];
+  const indexes = selections;
+  return batch.map((b, i) => {
+    const choice = indexes[i];
+    const clause = Number.isInteger(choice)
+      ? phrases[b.result]?.[choice]
+      : undefined;
+    if (!clause) return;
+    return (
+      b.bowler +
+      " to " +
+      b.batter +
+      " — " +
+      clause +
+      (["W", 4, 6].includes(b.result) ? "!" : ".")
+    );
+  });
+}
+export async function commentary(b: Ball) {
+  return (await commentaries([b]))[0];
 }
 export async function highlights(b: Ball) {
   const s = b.state;
