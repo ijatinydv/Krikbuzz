@@ -1,0 +1,152 @@
+{
+  "matches": 100,
+  "deliveries": 25084,
+  "commentaryCoverage": 1,
+  "localMlShare": 1,
+  "factualErrors": 0,
+  "notationErrors": 0,
+  "consecutiveIdenticalTemplateRate": 0.003777527728660987,
+  "templateDiversity": {
+    "0": 12,
+    "1": 13,
+    "2": 12,
+    "4": 14,
+    "6": 14,
+    "Wd": 4,
+    "W": 12,
+    "Nb": 2
+  },
+  "semanticHighlightDuplicates": 0,
+  "innings": 200,
+  "latencyMs": {
+    "median": 0.0316,
+    "p95": 0.076
+  },
+  "memoryMb": {
+    "heapUsed": 12.158477783203125,
+    "rss": 81.359375
+  },
+  "backgroundOpenAIRequests": "not measured in this script; see test/idle-ai.test.ts mocked request counts",
+  "samples": [
+    {
+      "notation": "5.6",
+      "result": 0,
+      "commentary": "No run to R Sharma. India are 56/2.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "11.5",
+      "result": 1,
+      "commentary": "Single for S Yadav off A Zampa.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "17.3",
+      "result": 1,
+      "commentary": "H Pandya takes one and rotates the strike.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "19.6",
+      "result": 1,
+      "commentary": "Innings complete. India finish on 216/5. H Pandya faced the last ball.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "2.3",
+      "result": 0,
+      "commentary": "No run to G Maxwell. Australia are 20/2.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "8.1",
+      "result": "W",
+      "commentary": "Gone! M Stoinis departs for 1 off 2.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "13.1",
+      "result": 1,
+      "commentary": "J Hazlewood takes one. Australia need 107 from 41 balls.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "15.2",
+      "result": "W",
+      "commentary": "J Hazlewood is out. Australia are all out for 126.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "3.1",
+      "result": 1,
+      "commentary": "Powerplay single. S Gill takes one off P Cummins.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "9.2",
+      "result": 0,
+      "commentary": "9.2: T David to R Sharma, dot ball.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "14.6",
+      "result": 1,
+      "commentary": "R Pant takes a single off T David. India are 132/3.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "19.6",
+      "result": 1,
+      "commentary": "Innings complete. India finish on 193/6. R Jadeja faced the last ball.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "0.2",
+      "result": 0,
+      "commentary": "No run to M Marsh. Australia are 0/1.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "5.4",
+      "result": 1,
+      "commentary": "D Warner takes one. Australia need 140 from 86 balls.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "10.6",
+      "result": 0,
+      "commentary": "M Stoinis faces the last ball. That makes it 12 runs from the over.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "16.3",
+      "result": 0,
+      "commentary": "Death-over dot. M Starc takes no run off J Bumrah.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "19.6",
+      "result": 6,
+      "commentary": "Australia finish on 186/8, short of 194. A Zampa faced the last ball.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "1.6",
+      "result": 2,
+      "commentary": "Two runs for S Gill. India move to 17/1.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "7.2",
+      "result": "Wd",
+      "commentary": "Wide from M Starc. V Kohli keeps strike. India are 78/1.",
+      "source": "local-ml"
+    },
+    {
+      "notation": "12.4",
+      "result": 1,
+      "commentary": "Single for R Pant off M Starc.",
+      "source": "local-ml"
+    }
+  ]
+}

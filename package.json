@@ -12,6 +12,7 @@
     "browser": "node scripts/browser.mjs",
     "verify:ai": "node --env-file-if-exists=.env scripts/verify-ai.ts",
     "train:local-ai": "node scripts/train-local-ai.mjs",
+    "eval:local-ai": "node scripts/eval-local-ai.mjs",
     "check:history": "node scripts/check-history.mjs",
     "demo:fan": "node --env-file-if-exists=.env scripts/demo-fan.ts",
     "preview": "node --env-file-if-exists=.env server/index.ts --preview",
