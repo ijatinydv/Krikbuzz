@@ -60,7 +60,28 @@ Handshake duration is reported separately from live delivery latency. The benchm
 
 ## Production status
 
-This pass has not yet recorded a production deploy of the partnership, commentary, highlight and hot-path changes. Production notes below remain historical until that deploy is confirmed.
+GitHub `main` is `c60c8b8a14495a14f8eca35ddd38818bb1267027`. The Render dashboard was not accessible from this environment. Production evidence after the push:
+
+| Check | Result |
+| --- | --- |
+| `GET /api/health` | `{ "status": "ok" }` |
+| Snapshot storage | `turso` |
+| Latest delivery model | `krikbuzz-commentary-ranker-v2`, `commentarySource: "local-ml"` |
+| Persisted partnership state | Present, for example seq 8079 partnership `{ runs: 4, balls: 5, batters: ["R Sharma","S Yadav"] }` |
+| New innings recap | seq 8063: `India win by 51 runs` / `Australia finish on 121/10 after 11.5 overs` / `D Warner leads the scoring with 26 off 14` |
+
+An older recap at seq 7985 still uses the previous wording. That payload was stored before the new process started and was not rewritten.
+
+## Production 50-client benchmark
+
+Two `npm run load -- https://krikbuzz-ndxl.onrender.com` runs after the new partnership fields appeared on the live feed:
+
+| Run | Handshakes | First-last seq | Ordered samples | maxUpperMs | Replay | Live after replay |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 16349 ms | 8053-8058 | 300 | 317 | 6 | true |
+| 2 | 17475 ms | 8070-8075 | 300 | 487 | 6 | true |
+
+Handshake duration is reported separately from live delivery latency. Both runs stayed under 1,000 ms.
 
 ## Earlier production persistence across redeploy
 
@@ -108,4 +129,5 @@ That earlier 303 ms result predates the current hot-path changes.
 - Local commentary is learned ranking over grounded templates, not free-form generation.
 - Held-out commentary agreement is about 0.63 because several eligible lines can fit the same ball. That figure is not a human quality score.
 - Ask the Match and chat moderation still call OpenAI when a user asks or posts.
-- After this change is pushed, Render must deploy it before production evidence can be updated.
+- Render dashboard deploy records were not available here. Live partnership fields and the new recap wording are the production evidence used in this pass.
+- A two-instance Redis deployment was not re-verified.

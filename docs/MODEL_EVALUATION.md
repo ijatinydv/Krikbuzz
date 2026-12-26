@@ -50,4 +50,4 @@ No-ball diversity is low because the legal lines are now the free-hit statements
 - Labels are editorial, not a human panel score.
 - The simulator does not record shot direction, dismissal type or bowling speed, so commentary cannot mention those facts.
 - The 100-match script does not call OpenAI and does not measure paid traffic. Mocked OpenAI counts are in `test/idle-ai.test.ts`.
-- Production Render latency is recorded in `docs/VERIFICATION.md` after the matching deploy.
+- Production Render latency is recorded in `docs/VERIFICATION.md`. The two live 50-client runs measured maxUpperMs 317 and 487.
