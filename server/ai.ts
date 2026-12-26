@@ -82,7 +82,7 @@ export async function commentaries(batch: Ball[]) {
 export async function commentary(b: Ball) {
   return (await commentaries([b]))[0];
 }
-export async function highlights(b: Ball) {
+export async function highlights(b: Ball, assist = true) {
   const s = b.state;
   const top = [...s.players].sort((a, c) => c.runs - a.runs)[0];
   const facts = [
@@ -91,11 +91,9 @@ export async function highlights(b: Ball) {
     s.players.reduce((a, p) => a + p.sixes, 0) + " sixes",
     s.players.reduce((a, p) => a + p.fours, 0) + " fours",
   ];
-  const lead = await select(
-    "Pick the most important innings highlight.",
-    facts,
-    facts,
-  );
+  const lead = assist
+    ? await select("Pick the most important innings highlight.", facts, facts)
+    : undefined;
   return [...new Set([lead || facts[0], ...facts])].slice(0, 3);
 }
 export async function ask(question: string, b: Ball) {

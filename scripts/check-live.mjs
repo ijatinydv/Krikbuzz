@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import WebSocket from "ws";
 const base = process.argv[2] || "http://localhost:3000";
 const path = "/api/matches/demo/";
 let token = "";
@@ -53,13 +55,19 @@ assert.equal(auth.user.role, "fan");
 await request(path + "simulate", {}, 403);
 await request(path + "chat", { text: "idiot" }, 422);
 console.log("Demo login, admin denial and abuse rejection passed");
-const first = b.seq;
+const first = (await request("/api/matches"))[0].seq;
+const socket = new WebSocket(
+  base.replace(/^http/, "ws") + "/ws?matchId=demo&since=" + first,
+);
+await once(socket, "open");
+socket.send("ping");
 await new Promise((r) => setTimeout(r, 17500));
-const history = (await request(path + "balls?since=" + (first - 1))).balls;
+const history = (await request(path + "balls?since=" + first)).balls;
+socket.close();
 assert.ok(history.length >= 6);
 const settled = history.slice(0, 4);
 for (const [i, ball] of history.entries()) {
-  assert.equal(ball.seq, first + i);
+  assert.equal(ball.seq, first + 1 + i);
   if (i)
     assert.ok(ball.at - history[i - 1].at <= 3000, "ball cadence exceeded 3s");
 }

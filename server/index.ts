@@ -18,6 +18,7 @@ import {
   history,
 } from "./store.ts";
 import { commentaries, configured, highlights } from "./ai.ts";
+import { STALE_MS, watching } from "./audience.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
@@ -35,6 +36,19 @@ await app?.prepare();
 const handle = app?.getRequestHandler();
 const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const offsets = new Map<WebSocket, number>();
+const lastSeen = new Map<WebSocket, number>();
+function viewers() {
+  return [...offsets.keys()].map((ws) => ({
+    readyState: ws.readyState,
+    lastSeen: lastSeen.get(ws) ?? 0,
+  }));
+}
+function live() {
+  return watching(viewers());
+}
+function touch(ws: WebSocket) {
+  lastSeen.set(ws, Date.now());
+}
 function send(ws: WebSocket, data: string) {
   if (ws.readyState !== 1) return;
   if (ws.bufferedAmount > 4_000_000) {
@@ -117,11 +131,14 @@ if (env.VAPID_PRIVATE && env.VAPID_PUBLIC)
     env.VAPID_PUBLIC,
     env.VAPID_PRIVATE,
   );
-const pending: Ball[] = configured
-  ? (await since(Math.max(0, highWater - 12))).filter((b) => !b.assisted)
-  : [];
+const pending: Ball[] = [];
 const retried = new Set<number>();
 async function enrichBatch() {
+  if (!live()) {
+    pending.length = 0;
+    retried.clear();
+    return;
+  }
   const batch = pending.splice(0, 12);
   if (!batch.length) return;
   const lines = await commentaries(batch);
@@ -168,7 +185,7 @@ async function enrich(b: Ball) {
         });
     }
   if (b.state.ended) {
-    b.summary = await highlights(b);
+    b.summary = await highlights(b, live());
     await saveBall(b);
     announce({
       type: "commentary",
@@ -177,7 +194,7 @@ async function enrich(b: Ball) {
       summary: b.summary,
     });
   }
-  if (configured) pending.push(b);
+  if (configured && live()) pending.push(b);
 }
 let nextAt = 0;
 async function simulate(force = true) {
@@ -250,9 +267,19 @@ server.on("upgrade", (req, socket, head) => {
       return socket.destroy();
     hub.handleUpgrade(req, socket, head, (ws) => {
       offsets.set(ws, n);
+      touch(ws);
       ws.on("error", () => ws.terminate());
-      ws.on("close", () => offsets.delete(ws));
+      ws.on("close", () => {
+        offsets.delete(ws);
+        lastSeen.delete(ws);
+        if (!live()) {
+          pending.length = 0;
+          retried.clear();
+        }
+      });
+      ws.on("pong", () => touch(ws));
       ws.on("message", (raw) => {
+        touch(ws);
         if (raw.toString() === "clock")
           send(ws, JSON.stringify({ type: "clock", at: Date.now() }));
       });
@@ -262,6 +289,17 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
   }
 });
+setInterval(() => {
+  const now = Date.now();
+  for (const ws of offsets.keys()) {
+    if (now - (lastSeen.get(ws) ?? 0) > STALE_MS) ws.terminate();
+    else if (ws.readyState === 1) ws.ping();
+  }
+  if (!live()) {
+    pending.length = 0;
+    retried.clear();
+  }
+}, 15000).unref();
 server.listen(port, host, () =>
   console.log("Krikbuzz Live listening on port " + port),
 );

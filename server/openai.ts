@@ -1,7 +1,9 @@
 const key = process.env.OPENAI_API_KEY?.trim();
 export const configured = Boolean(key);
 export const model = "gpt-6-luna";
-const endpoint = "https://api.openai.com/v1/chat/completions";
+const endpoint =
+  (process.env.OPENAI_API_BASE?.replace(/\/$/, "") ||
+    "https://api.openai.com") + "/v1/chat/completions";
 let retryAt = 0;
 // No user-supplied hosts, transcripts, credentials or raw errors in logs.
 export async function complete(task: string, data: unknown) {
