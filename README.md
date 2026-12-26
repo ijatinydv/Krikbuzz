@@ -119,7 +119,7 @@ Without Turso settings, the server stores data in `DB_FILE` (default `data/live.
 | `npm run check:history` | Scan git history for secrets |
 | `npm run verify:ai` | Live OpenAI grounding, commentary and moderation smoke test |
 | `npm run load -- <url>` | 50 WebSocket clients, clock-calibrated latency, reconnect replay |
-| `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection and commentary coverage |
+| `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection, then commentary coverage while a WebSocket viewer is connected |
 | `npm run browser -- <url>` | Responsive layout, Ask, catch-up and offline reload |
 | `node scripts/bonus.mjs <url>` | Synthetic voice Ask and injected push display |
 

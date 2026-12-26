@@ -49,6 +49,8 @@ Delivery 12 was read from `GET /api/matches/demo/balls?since=11` without printin
 - denylisted abuse rejected
 - 4 of 4 settled deliveries had AI commentary
 
+That production `check-live` run was against the earlier always-on commentary process. The script now opens a match WebSocket before checking commentary coverage.
+
 `npm run browser -- https://krikbuzz-ndxl.onrender.com` with `CHECK_OPENAI=1` and `CHECK_DEMO_FAN=1` passed responsive widths 1440 / 820 / 390 / 320, grounded Ask, demo fan login, Smart Catch-Up and offline reload.
 
 `node scripts/bonus.mjs https://krikbuzz-ndxl.onrender.com` passed synthetic speech recognition to a real Ask submission, and injected Chrome push to service-worker notification display.
@@ -77,9 +79,33 @@ Delivery 12 was read from `GET /api/matches/demo/balls?since=11` without printin
 - Voice Ask was tested with an injected transcript. Actual microphone capture still needs a person at the device.
 - Redis Pub/Sub is implemented. A two-instance production deployment is not verified.
 
+## Viewer-gated background AI
+
+Local mocked OpenAI checks passed in `npm test`. The idle server test starts `--api-only` with a mock completions endpoint and asserts:
+
+- zero model calls while idle, including `GET /api/health`
+- batched commentary after viewers connect
+- zero new background calls after the last viewer disconnects
+- idle deliveries stay unassisted
+- reconnect resumes commentary without draining an idle backlog
+
+Commits `1198459` and `cc20757` were pushed to `main` at 2026-12-26T04:02:28Z. Production was then observed without opening a match WebSocket:
+
+| Check | Result |
+| --- | --- |
+| Health | `{ "status": "ok" }` |
+| Observation window | 2026-12-26T03:55:44Z to 2026-12-26T05:05:25Z |
+| Deliveries in that window | seq 701 to 2446, 1747 balls |
+| Longest gap between deliveries | 2598 ms |
+| Process restart after the push | not observed |
+| Settled deliveries after the push | remained AI-assisted |
+
+The live Render process kept the previous always-on commentary cadence through that window. Idle production gating is therefore not verified yet. Render dashboard logs were not available without signing in.
+
 ## Remaining limits
 
 - Render Free can sleep. The keep-alive requests do not guarantee uptime through 31 January 2027.
 - Ask the match answers current-innings questions only.
 - Background commentary and model-assisted recaps run only while a live WebSocket viewer is connected. Idle simulation keeps factual commentary and does not enqueue those deliveries for later paid processing.
+- Production idle gating still needs a Render restart onto `cc20757` or later. Until that restart, the live host can keep the previous always-on commentary process.
 - Ask the Match and chat moderation still call OpenAI when a user asks or posts.
