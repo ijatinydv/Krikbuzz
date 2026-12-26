@@ -52,25 +52,25 @@ Use demo for :id. Fan writes use a Bearer token, except public questions. Helper
 
 ## One simulated match
 
-The public match ID is always `demo`. India bats first. Each T20 gets a game number, two innings and one-based over numbers. Display labels use completed overs and the next legal ball position. Wides and no-balls add one run without moving the legal counter. The next legal delivery after a no-ball is protected. The simulator models simple dismissals and excludes run-outs, byes and runs off no-balls.
+The public match ID is always `demo`. India bats first. Each T20 gets a game number, two innings and one-based over numbers. Display labels and commentary use completed-over notation from `server/format.ts`: the first ball is `0.1`, the last legal ball of a T20 is `19.6`. Spoken phrases such as "the first over" stay separate from that notation. Wides and no-balls add one run without moving the legal counter. A free hit follows a no-ball and carries over a later wide or no-ball until a legal delivery. If the innings ends on an extra, no further free hit is promised. The simulator models simple dismissals and excludes run-outs, byes and runs off no-balls.
 
 ## Delivery lifecycle
 
 1. The simulator attempts a write transaction about every 2.3 seconds. It reads the last persisted delivery and exits if too little time has elapsed. An admin can request an extra tick.
 2. The pure reducer advances strike, wickets, runs and target. A new row receives a sequence that never resets across innings, games or process restarts. The same transaction settles completed overs. Each pick is unique by user, game, innings and over.
-3. Before the row is committed, a local multinomial logistic regression ranker selects one grounded commentary line from ball facts only. The stored delivery therefore already contains AI commentary, `commentarySource: "local-ml"` and the model name. Inference is in-process, uses shipped weights, and does not call the network.
+3. Before the row is committed, a local candidate-level logistic ranker selects one eligible grounded commentary line from the current delivery and recent stored balls. The stored delivery therefore already contains AI commentary, `commentarySource: "local-ml"` and the model name. If inference fails, a factual fallback is stored with `commentarySource: "factual"`. Inference is in-process, uses shipped weights, and does not call the network.
 4. After commit the server broadcasts a ball to the local WebSocket hub and optionally publishes it over Redis. Each socket holds the last sent sequence. A gap triggers ordered reads in batches of 128. Slow readers pause during replay and disconnect at the buffer limit. The browser only advances its cursor after receiving an ordered message.
 5. Wicket pushes run outside scoring and reuse the stored commentary. When an innings ends, a local binary logistic regression ranker scores verified innings facts and stores exactly three distinct highlights with `summarySource: "local-ml"`. Recaps run even when nobody is watching and survive restarts because they are written into the delivery payload.
 
 ## Local models
 
-`models/commentary-ranker.json` is a per-result softmax ranker. Features are result, free hit, over, delivery, legality, innings and powerplay/middle/death phase. Candidates are original one-line templates that may mention only the bowler, batter, over, delivery, result and those same flags. The model cannot invent shot type, field placement or scores.
+`models/commentary-ranker.json` is a candidate-level logistic ranker. Each eligible template is scored from delivery context: result, free hit, scoreboard notation, legality, innings, phase, consecutive dots, milestones, chase equation and whether the innings has ended. Runtime selection uses the learned weights, then a recent-template penalty so the same phrase is not repeated on consecutive balls. Candidates may mention only verified facts. The model cannot invent shot type, field placement or scores.
 
-`models/highlight-ranker.json` scores candidate facts such as the final score, chase result, batting milestones, top scorers, boundaries, wickets and run rate. Training labels come from an editorial ranking over those verified facts. Runtime inference uses only the learned weights.
+`models/highlight-ranker.json` scores candidate facts such as the final score, chase result, batting milestones, bowling figures, powerplay, death overs and partnerships. Facts that describe the same batting innings share a semantic group, so "Kohli scored fifty" and "Kohli led with 72" cannot both occupy the three recap slots. Training labels come from an editorial ranking over those verified facts. Runtime inference uses only the learned weights.
 
-`scripts/train-local-ai.mjs` regenerates the examples, trains both models with seeded gradient descent, writes held-out metrics to `models/evaluation.json`, and fails if commentary accuracy or highlight overlap drops below the recorded thresholds. The labeling functions live beside the feature extractors so training is reproducible; they are not used at request time.
+`scripts/train-local-ai.mjs` trains both models with seeded gradient descent on simulated matches, holds out later matches, writes metrics to `models/evaluation.json`, and fails if held-out agreement or highlight diversity drops below the recorded thresholds. The labeling functions live beside the feature extractors so training is reproducible; they are not used at request time.
 
-This is learned ranking over grounded templates, not free-form generation. The limitation is intentional: Render Free cannot host a local generative model, and M6 forbids invented ball details.
+This is learned ranking over grounded templates, not free-form generation. The limitation is intentional: Render Free cannot host a local generative model, and M6 forbids invented ball details. Held-out commentary agreement is no longer expected to be 100%, because several eligible lines can be acceptable for the same ball.
 
 ## Grounding
 

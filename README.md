@@ -81,16 +81,16 @@ Helper routes used by the UI: `GET /api/matches/demo/snapshot`, `GET /api/matche
 
 ## AI usage
 
-Background models: `krikbuzz-commentary-ranker-v1` and `krikbuzz-highlight-ranker-v1`, trained in this repository and loaded from `models/`. On-demand model: `gpt-6-luna` via `OPENAI_API_KEY`.
+Background models: `krikbuzz-commentary-ranker-v2` and `krikbuzz-highlight-ranker-v2`, trained in this repository and loaded from `models/`. On-demand model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball result, players, over, delivery, free hit, innings and phase | A local softmax ranker selects one grounded template. The line is stored with `commentarySource: "local-ml"` before broadcast |
+| Commentary | Ball result, players, scoreboard notation, free hit, score, phase and recent stored deliveries | A local candidate ranker selects one eligible grounded line. The line is stored with `commentarySource: "local-ml"` before broadcast |
 | Ask | Question text | GPT-6 Luna maps intent to stored stats and evidence when a user asks |
 | Chat | Message text | Local denylist, then GPT-6 Luna allow/block when a user posts |
-| Recap | Verified innings facts | A local logistic ranker stores three distinct highlights when an innings ends |
+| Recap | Verified innings facts | A local logistic ranker stores three semantically distinct highlights when an innings ends |
 
-The local models cannot write scores or invent shot details. Retrain with `npm run train:local-ai`. Held-out metrics are in `models/evaluation.json`. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
+The local models cannot write scores or invent shot details. Delivery labels use cricket notation such as `0.1` and `19.6`. Retrain with `npm run train:local-ai`. Held-out metrics are in `models/evaluation.json` and [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). Usage boundaries are in [docs/AI_USAGE.md](docs/AI_USAGE.md). Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
 
 The demo match keeps running with no viewers. Commentary and recaps stay local in that case, and also while fans are connected, while tabs are hidden, after reconnects, and after restarts. Health checks and Render keep-alive requests do not call OpenAI. Ask the Match and chat moderation still call OpenAI when a user asks or posts. `assisted=true` marks local ML commentary; it is not proof of a paid OpenAI request.
 
@@ -118,6 +118,7 @@ Without Turso settings, the server stores data in `DB_FILE` (default `data/live.
 | `npm run build` | Next.js production build |
 | `npm run check:history` | Scan git history for secrets |
 | `npm run train:local-ai` | Retrain the local commentary and highlight rankers |
+| `npm run eval:local-ai` | Simulate 100 matches and measure commentary quality |
 | `npm run verify:ai` | Local commentary plus live OpenAI Ask and moderation smoke test |
 | `npm run load -- <url>` | 50 WebSocket clients, clock-calibrated latency, reconnect replay |
 | `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection, then local ML commentary coverage |
