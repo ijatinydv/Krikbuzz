@@ -45,6 +45,7 @@ export type State = Innings & {
   deathRuns?: number;
   legalWindow?: string[];
   maxCollapse?: number;
+  overComplete?: boolean;
 };
 export type AggregateBall = {
   runs: number;
@@ -107,6 +108,7 @@ export function start(game = 1, first: Innings | null = null): State {
     deathRuns: 0,
     legalWindow: [],
     maxCollapse: 0,
+    overComplete: false,
   };
 }
 export function needsHydration(state?: State) {
@@ -115,7 +117,8 @@ export function needsHydration(state?: State) {
     state.partnership.unknown ||
     !state.bowling ||
     state.extras == null ||
-    !state.legalWindow
+    !state.legalWindow ||
+    state.overComplete == null
   );
 }
 export function rebuildAggregates(state: State, history: AggregateBall[]) {
@@ -132,6 +135,7 @@ export function rebuildAggregates(state: State, history: AggregateBall[]) {
   nextState.deathRuns = 0;
   nextState.legalWindow = [];
   nextState.maxCollapse = 0;
+  nextState.overComplete = false;
   let legal = 0;
   let wickets = 0;
   let runs = 0;
@@ -139,7 +143,8 @@ export function rebuildAggregates(state: State, history: AggregateBall[]) {
   let partner = 1;
   const players = opened.players.map((player) => player.name);
   for (const ball of history) {
-    if (legal % 6 === 0) nextState.overRuns = 0;
+    if (nextState.overComplete) nextState.overRuns = 0;
+    nextState.overComplete = false;
     nextState.overRuns! += ball.runs;
     nextState.partnership!.runs += ball.runs;
     runs += ball.runs;
@@ -187,8 +192,9 @@ export function rebuildAggregates(state: State, history: AggregateBall[]) {
         nextState.maxCollapse ?? 0,
         nextState.legalWindow.filter((item) => item === "W").length,
       );
+      if (legal % 6 === 0) nextState.overComplete = true;
+      if (legal === 36) nextState.powerplay = { runs, wickets };
     }
-    if (legal === 36) nextState.powerplay = { runs, wickets };
     if (ball.over >= 16) nextState.deathRuns! += ball.runs;
     for (const mark of [50, 100, 150, 200])
       if (
@@ -201,8 +207,6 @@ export function rebuildAggregates(state: State, history: AggregateBall[]) {
     nextState.bestPartnership!,
     nextState.partnership!.runs,
   );
-  if (legal >= 36 && !nextState.powerplay)
-    nextState.powerplay = { runs: nextState.runs, wickets: nextState.wickets };
   if (
     runs !== state.runs ||
     legal !== state.legal ||
@@ -254,8 +258,10 @@ export function deliver(previous?: State, outcome?: string | number) {
     s.deathRuns ??= 0;
     s.legalWindow ??= [];
     s.maxCollapse ??= 0;
+    s.overComplete ??= false;
   }
-  if (s.legal % 6 === 0) s.overRuns = 0;
+  if (s.overComplete) s.overRuns = 0;
+  s.overComplete = false;
   const over = Math.floor(s.legal / 6) + 1;
   const batter = s.players[s.striker],
     bowler = teams[2 - s.innings][10 - ((over - 1) % 5)];
@@ -336,8 +342,9 @@ export function deliver(previous?: State, outcome?: string | number) {
       s.maxCollapse ?? 0,
       s.legalWindow.filter((item) => item === "W").length,
     );
+    if (s.legal % 6 === 0) s.overComplete = true;
+    if (s.legal === 36) s.powerplay = { runs: s.runs, wickets: s.wickets };
   } else if (result === "Nb") s.free = true;
-  if (s.legal === 36) s.powerplay = { runs: s.runs, wickets: s.wickets };
   if (over >= 16) s.deathRuns = (s.deathRuns ?? 0) + runs;
   if (!s.partnership!.unknown)
     for (const mark of [50, 100, 150, 200])
