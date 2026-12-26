@@ -233,7 +233,10 @@ server.on("upgrade", (req, socket, head) => {
       offsets.set(ws, n);
       ws.on("error", () => ws.terminate());
       ws.on("close", () => offsets.delete(ws));
-      ws.on("message", () => {});
+      ws.on("message", (raw) => {
+        if (raw.toString() === "clock")
+          send(ws, JSON.stringify({ type: "clock", at: Date.now() }));
+      });
       drain(ws);
     });
   } catch {
