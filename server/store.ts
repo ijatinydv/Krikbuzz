@@ -8,6 +8,12 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { deliver, bucket, points, type Ball } from "./cricket.ts";
+import {
+  commentaryProvenance,
+  highlightProvenance,
+  localCommentary,
+  localHighlights,
+} from "./local-ai.ts";
 
 function setting(value?: string) {
   return value
@@ -124,24 +130,21 @@ export const saveBall = (b: Ball) =>
 export function tick(force = false) {
   return atomic(async (tx) => {
     const prev = await last(tx);
-    if (!force && prev && Date.now() - prev.at < 2300) return;
+    const minGap = process.env.NODE_ENV === "test" ? 15 : 2300;
+    if (!force && prev && Date.now() - prev.at < minGap) return;
     const b = deliver(prev?.state);
-    const { game, innings, over, result, batter, bowler } = b;
-    const commentary =
-      bowler +
-      " to " +
-      batter +
-      " — " +
-      ({
-        W: "Out!",
-        Wd: "Wide",
-        Nb: "No ball",
-        0: "Dot ball",
-        4: "Four!",
-        6: "Six!",
-      }[result] || result + " run" + (result === 1 ? "" : "s"));
+    const { game, innings, over } = b;
+    const commentary = localCommentary(b);
     const at = Date.now();
-    const payload = { ...b, at, commentary };
+    const payload = {
+      ...b,
+      at,
+      commentary,
+      ...commentaryProvenance(),
+      ...(b.state.ended
+        ? { summary: localHighlights(b), ...highlightProvenance() }
+        : {}),
+    };
 
     const seq = (prev?.seq ?? 0) + 1;
     await run(

@@ -1,5 +1,6 @@
 import type { Ball } from "./cricket.ts";
 import { complete, configured } from "./openai.ts";
+import { localCommentary, localHighlights } from "./local-ai.ts";
 export { configured };
 async function select(task: string, data: unknown, choices: string[]) {
   const answer = await complete(
@@ -25,76 +26,15 @@ export async function moderate(text: string) {
   );
 }
 
-const phrases: Record<string, string[]> = {
-  "0": ["Dot ball", "No run", "Nothing added to the score"],
-  "1": ["A single", "One run", "They take one"],
-  "2": ["Two runs", "A couple", "They pick up two"],
-  "4": ["Four", "A boundary for four", "Four runs"],
-  "6": ["Six", "Over the rope for six", "Six runs"],
-  W: ["Wicket", "Out", "A wicket falls"],
-  Wd: ["Wide", "One extra for a wide", "Wide ball"],
-  Nb: [
-    "No-ball",
-    "A no-ball and a free hit to follow",
-    "One extra for a no-ball",
-  ],
-};
-// Bind each selection to its own delivery. Model output never becomes a score.
+// Background commentary and recaps stay on the local ranker. OpenAI is not used here.
 export async function commentaries(batch: Ball[]) {
-  if (!batch.length) return [];
-  const facts = batch.map((b) => ({
-    batter: b.batter,
-    bowler: b.bowler,
-    freeHit: b.freeHit,
-    over: b.over,
-    result: b.result,
-    options: phrases[b.result],
-  }));
-  const raw = await complete(
-    "For each cricket delivery select the best commentary from its options. Vary the choices. Reply with only a JSON array of zero-based integer indices, exactly one per delivery in order. Example for three deliveries: [1,0,2].",
-    facts,
-  );
-  let selections: unknown;
-  try {
-    selections = JSON.parse(raw || "null");
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(selections) || selections.length !== batch.length)
-    return [];
-  const indexes = selections;
-  return batch.map((b, i) => {
-    const choice = indexes[i];
-    const clause = Number.isInteger(choice)
-      ? phrases[b.result]?.[choice]
-      : undefined;
-    if (!clause) return;
-    return (
-      b.bowler +
-      " to " +
-      b.batter +
-      " — " +
-      clause +
-      (["W", 4, 6].includes(b.result) ? "!" : ".")
-    );
-  });
+  return batch.map((b) => localCommentary(b));
 }
 export async function commentary(b: Ball) {
-  return (await commentaries([b]))[0];
+  return localCommentary(b);
 }
-export async function highlights(b: Ball, assist = true) {
-  const s = b.state;
-  const top = [...s.players].sort((a, c) => c.runs - a.runs)[0];
-  const facts = [
-    "Final score " + s.runs + "/" + s.wickets + " in " + s.overs + " overs",
-    top.name + " led with " + top.runs + " runs",
-    s.players.reduce((a, p) => a + p.sixes, 0) + " sixes",
-    s.players.reduce((a, p) => a + p.fours, 0) + " fours",
-  ];
-  const lead = assist
-    ? await select("Pick the most important innings highlight.", facts, facts)
-    : undefined;
-  return [...new Set([lead || facts[0], ...facts])].slice(0, 3);
+export async function highlights(b: Ball) {
+  return localHighlights(b);
 }
 export async function ask(question: string, b: Ball) {
   const s = b.state;

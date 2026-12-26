@@ -13,12 +13,10 @@ import {
   board,
   rows,
   run,
-  saveBall,
   persistentRemote,
   history,
 } from "./store.ts";
-import { commentaries, configured, highlights } from "./ai.ts";
-import { STALE_MS, watching } from "./audience.ts";
+import { STALE_MS } from "./audience.ts";
 import type { Ball } from "./cricket.ts";
 const env = process.env;
 const port = Number(env.PORT || 3000);
@@ -37,15 +35,6 @@ const handle = app?.getRequestHandler();
 const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const offsets = new Map<WebSocket, number>();
 const lastSeen = new Map<WebSocket, number>();
-function viewers() {
-  return [...offsets.keys()].map((ws) => ({
-    readyState: ws.readyState,
-    lastSeen: lastSeen.get(ws) ?? 0,
-  }));
-}
-function live() {
-  return watching(viewers());
-}
 function touch(ws: WebSocket) {
   lastSeen.set(ws, Date.now());
 }
@@ -131,41 +120,6 @@ if (env.VAPID_PRIVATE && env.VAPID_PUBLIC)
     env.VAPID_PUBLIC,
     env.VAPID_PRIVATE,
   );
-const pending: Ball[] = [];
-const retried = new Set<number>();
-async function enrichBatch() {
-  if (!live()) {
-    pending.length = 0;
-    retried.clear();
-    return;
-  }
-  const batch = pending.splice(0, 12);
-  if (!batch.length) return;
-  const lines = await commentaries(batch);
-  for (const [i, b] of batch.entries()) {
-    const commentary = lines[i];
-    if (!commentary) {
-      if (!retried.has(b.seq)) {
-        retried.add(b.seq);
-        pending.push(b);
-      } else retried.delete(b.seq);
-      continue;
-    }
-    retried.delete(b.seq);
-    const updated = { ...b, commentary, assisted: true };
-    await saveBall(updated);
-    announce({
-      type: "commentary",
-      seq: b.seq,
-      commentary,
-      assisted: true,
-      summary: b.summary,
-    });
-  }
-}
-if (configured)
-  setInterval(() => void enrichBatch().catch(console.error), 10000);
-
 async function enrich(b: Ball) {
   if (b.result === "W" && env.VAPID_PRIVATE)
     for (const row of await rows(db, "SELECT * FROM pushes")) {
@@ -184,23 +138,12 @@ async function enrich(b: Ball) {
             ).catch(console.error);
         });
     }
-  if (b.state.ended) {
-    b.summary = await highlights(b, live());
-    await saveBall(b);
-    announce({
-      type: "commentary",
-      seq: b.seq,
-      commentary: b.commentary,
-      summary: b.summary,
-    });
-  }
-  if (configured && live()) pending.push(b);
 }
 let nextAt = 0;
 async function simulate(force = true) {
   const b = await tick(force);
   if (!b) return;
-  nextAt = b.at + 2390;
+  nextAt = b.at + (env.NODE_ENV === "test" ? 20 : 2390);
   announce({ type: "ball", ...b });
   void enrich(b).catch(console.error);
   if (b.state.ended || (b.legal && b.state.legal % 6 === 0))
@@ -272,10 +215,6 @@ server.on("upgrade", (req, socket, head) => {
       ws.on("close", () => {
         offsets.delete(ws);
         lastSeen.delete(ws);
-        if (!live()) {
-          pending.length = 0;
-          retried.clear();
-        }
       });
       ws.on("pong", () => touch(ws));
       ws.on("message", (raw) => {
@@ -294,10 +233,6 @@ setInterval(() => {
   for (const ws of offsets.keys()) {
     if (now - (lastSeen.get(ws) ?? 0) > STALE_MS) ws.terminate();
     else if (ws.readyState === 1) ws.ping();
-  }
-  if (!live()) {
-    pending.length = 0;
-    retried.clear();
   }
 }, 15000).unref();
 server.listen(port, host, () =>
