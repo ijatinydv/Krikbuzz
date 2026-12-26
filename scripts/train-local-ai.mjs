@@ -12,6 +12,7 @@ import {
   highlightCandidates,
   preferredCommentaryId,
   preferredHighlightIds,
+  selectDiverseHighlights,
 } from "../server/local-features.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -122,15 +123,7 @@ function highlightTop3(weights, balls) {
       score: dot(weights, candidate.features),
     }))
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  const picked = [];
-  const groups = new Set();
-  for (const candidate of ranked) {
-    if (groups.has(candidate.group)) continue;
-    picked.push(candidate.id);
-    groups.add(candidate.group);
-    if (picked.length === 3) break;
-  }
-  return picked;
+  return selectDiverseHighlights(ranked).map((candidate) => candidate.id);
 }
 
 function commentaryAgreement(weights, matches) {
@@ -160,12 +153,16 @@ function highlightMetrics(weights, inningsList) {
     const hits = predicted.filter((id) => preferred.has(id)).length;
     overlap += hits / 3;
     if (hits === 3) exact++;
-    const groups = new Set(
-      highlightCandidates(balls.at(-1), balls)
-        .filter((candidate) => predicted.includes(candidate.id))
-        .map((candidate) => candidate.group),
+    const picked = highlightCandidates(balls.at(-1), balls).filter((candidate) =>
+      predicted.includes(candidate.id),
     );
-    if (groups.size === 3) diverse++;
+    const used = new Set();
+    let collided = false;
+    for (const candidate of picked) {
+      if (candidate.overlap.some((key) => used.has(key))) collided = true;
+      candidate.overlap.forEach((key) => used.add(key));
+    }
+    if (picked.length === 3 && !collided) diverse++;
   }
   return {
     exactMatch: exact / inningsList.length,

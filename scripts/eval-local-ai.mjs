@@ -23,6 +23,7 @@ function percentile(values, p) {
 }
 
 const rand = mulberry32(99);
+Math.random = rand;
 const matches = 100;
 let deliveries = 0;
 let commented = 0;
@@ -33,6 +34,10 @@ let consecutiveSame = 0;
 let consecutivePairs = 0;
 let highlightDupes = 0;
 let innings = 0;
+let partnershipChecks = 0;
+let partnershipErrors = 0;
+let streakErrors = 0;
+const announcedPartnerships = new Set();
 const latencies = [];
 const templatesByResult = new Map();
 const samples = [];
@@ -77,6 +82,30 @@ for (let game = 1; game <= matches; game++) {
         factualErrors++;
       if (/will need 0\b/.test(decision.text)) factualErrors++;
       if (!decision.text.includes(ball.batter)) factualErrors++;
+      if (/another dot/i.test(decision.text) && ctx.consecutiveDots < 2) streakErrors++;
+      if (/three dots in a row/i.test(decision.text) && ctx.consecutiveDots < 3)
+        streakErrors++;
+      if (/back-to-back sixes/i.test(decision.text) && ctx.consecutiveSixes < 2)
+        streakErrors++;
+      if (/back-to-back boundaries/i.test(decision.text) && ctx.consecutiveBoundaries < 2)
+        streakErrors++;
+      if (/another delivery/i.test(decision.text) && ball.state.ended) streakErrors++;
+      if (/keeps strike/i.test(decision.text) && ball.state.ended) streakErrors++;
+      if (ctx.partnershipFifty || ctx.partnershipHundred) {
+        partnershipChecks++;
+        const mark = ctx.partnershipHundred ? 100 : 50;
+        const key = ball.game + ":" + ball.innings + ":" + mark + ":" + ball.state.partnership?.batters?.join("-");
+        if (announcedPartnerships.has(key)) partnershipErrors++;
+        announcedPartnerships.add(key);
+        if (
+          !ctx.winning &&
+          !ctx.justFifty &&
+          !ctx.justHundred &&
+          !/partnership/i.test(decision.text) &&
+          decision.template !== "factual"
+        )
+          partnershipErrors++;
+      } else if (/partnership/i.test(decision.text)) partnershipErrors++;
       const key = String(ball.result);
       const set = templatesByResult.get(key) ?? new Set();
       set.add(decision.template);
@@ -100,10 +129,20 @@ for (let game = 1; game <= matches; game++) {
     const recap = highlightDecision(ball, history);
     innings++;
     if (new Set(recap.lines).size !== 3) highlightDupes++;
+    const scoreMentions = recap.lines.filter((line) =>
+      line.includes(ball.state.runs + "/" + ball.state.wickets),
+    ).length;
+    if (scoreMentions > 1) highlightDupes++;
+    if (
+      ball.state.first &&
+      ball.state.runs < ball.state.first.runs &&
+      recap.lines.some((line) => /short of/.test(line) && line.includes(String(ball.state.runs)))
+    )
+      highlightDupes++;
     const names = [];
     for (const line of recap.lines) {
       for (const player of ball.state.players) {
-        if (player.runs && line.includes(player.name) && /off|fifty|hundred|led|made|scored/.test(line))
+        if (player.runs && line.includes(player.name) && /off|fifty|hundred|led|leads|made|scored|share the top/.test(line))
           names.push(player.name);
       }
     }
@@ -122,6 +161,9 @@ const report = {
   consecutiveIdenticalTemplateRate: consecutivePairs
     ? consecutiveSame / consecutivePairs
     : 0,
+  partnershipMilestoneChecks: partnershipChecks,
+  partnershipMilestoneErrors: partnershipErrors,
+  incorrectStreakStatements: streakErrors,
   templateDiversity: Object.fromEntries(
     [...templatesByResult.entries()].map(([key, set]) => [key, set.size]),
   ),
@@ -130,6 +172,7 @@ const report = {
   latencyMs: {
     median: percentile(latencies, 0.5),
     p95: percentile(latencies, 0.95),
+    max: Math.max(...latencies),
   },
   memoryMb: {
     heapUsed: memory.heapUsed / 1024 / 1024,
@@ -146,3 +189,6 @@ if (report.commentaryCoverage < 1) throw Error("missing commentary");
 if (report.localMlShare < 0.95) throw Error("too much factual fallback");
 if (report.factualErrors) throw Error("factual errors detected");
 if (report.notationErrors) throw Error("notation errors detected");
+if (report.partnershipMilestoneErrors) throw Error("partnership milestone errors");
+if (report.incorrectStreakStatements) throw Error("incorrect streak statements");
+if (report.semanticHighlightDuplicates) throw Error("semantic highlight duplicates");
