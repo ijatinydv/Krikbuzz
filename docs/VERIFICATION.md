@@ -19,7 +19,7 @@ Results from this pass:
 - `npm run check` passed
 - `npm test` passed 8/8
 - `npm run build` passed
-- `npm run check:history` found no secrets in 35 commits
+- `npm run check:history` found no secrets in git history
 - `npm run verify:ai` passed grounding, commentary, clean chat, non-denylisted abuse rejection, historical refusal and three recap facts
 
 ## Production persistence across redeploy
