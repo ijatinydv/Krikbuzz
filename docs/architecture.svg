@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" role="img" aria-labelledby="title desc">
   <title id="title">Krikbuzz Live architecture</title>
-  <desc id="desc">Fan clients connect to one Node server that owns the API, WebSocket hub, simulator, SQLite store and constrained GPT-6 Luna calls.</desc>
+  <desc id="desc">Fan clients connect to one Node server that owns the API, WebSocket hub, simulator, Turso or local SQLite store, and constrained GPT-6 Luna calls.</desc>
   <rect width="1280" height="760" fill="#f6f7fb"/>
   <text x="640" y="48" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#171932">Krikbuzz Live architecture</text>
   <text x="640" y="78" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#666981">One Node process serves the UI, API, WebSocket hub and always-on demo match</text>
@@ -29,17 +29,18 @@
   <text x="858" y="380" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">about every 2.3 s</text>
 
   <rect x="48" y="268" width="210" height="128" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>
-  <text x="153" y="318" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">SQLite</text>
-  <text x="153" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">users, balls, picks,</text>
-  <text x="153" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">chat, sessions</text>
+  <text x="153" y="312" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">Turso / SQLite</text>
+  <text x="153" y="340" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">libSQL · compressed</text>
+  <text x="153" y="358" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">users, balls, picks,</text>
+  <text x="153" y="376" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">chat, sessions</text>
   <line x1="258" y1="332" x2="300" y2="332" stroke="#5836e8" stroke-width="2"/>
   <polygon points="300,332 288,326 288,338" fill="#5836e8"/>
   <polygon points="258,332 270,326 270,338" fill="#5836e8"/>
 
   <rect x="1022" y="268" width="210" height="128" rx="16" fill="#ffffff" stroke="#5836e8" stroke-width="2"/>
   <text x="1127" y="318" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#171932">GPT-6 Luna</text>
-  <text x="1127" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">commentary, ask,</text>
-  <text x="1127" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">moderation, recap</text>
+  <text x="1127" y="346" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">batched commentary,</text>
+  <text x="1127" y="364" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#666981">ask, moderation, recap</text>
   <line x1="980" y1="332" x2="1022" y2="332" stroke="#5836e8" stroke-width="2"/>
   <polygon points="1022,332 1010,326 1010,338" fill="#5836e8"/>
 
@@ -49,8 +50,8 @@
 
   <rect x="48" y="580" width="370" height="132" rx="16" fill="#ffffff" stroke="#e6e7f0"/>
   <text x="72" y="616" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#171932">1. Persist, then broadcast</text>
-  <text x="72" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Each ball is written to SQLite with</text>
-  <text x="72" y="666" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">an increasing seq, then sent to fans.</text>
+  <text x="72" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">Each ball is written with an</text>
+  <text x="72" y="666" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">increasing seq, then sent to fans.</text>
   <text x="72" y="688" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#666981">AI commentary never blocks the feed.</text>
 
   <rect x="455" y="580" width="370" height="132" rx="16" fill="#ffffff" stroke="#e6e7f0"/>

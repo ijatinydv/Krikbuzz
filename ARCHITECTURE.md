@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   UI[Next.js client and service worker] <-->|HTTP and WebSocket| Hub[Node server]
-  Hub -->|transactions and replay| DB[(SQLite WAL)]
+  Hub -->|libSQL| DB[(Turso in production, SQLite locally)]
   Sim[Simulator] -->|commit| DB
   Sim -->|after commit| Hub
   Hub <-->|optional| Redis[(Redis Pub/Sub)]
@@ -22,12 +22,14 @@ flowchart LR
 | --- | --- |
 | users | id, unique email, display name, salted password hash and server role |
 | sessions | token digest, uid pointing to users.id, expiry timestamp |
-| balls | seq primary key, game, innings, over, timestamp and JSON delivery with full post-ball state |
+| balls | seq primary key, game, innings, over, timestamp and compressed delivery payload with full post-ball state |
 | picks | composite primary key of uid, game, innings and over. Bucket and nullable points |
 | chat | id, uid, text and timestamp. One room for demo |
 | pushes | endpoint primary key and subscription JSON |
 
-The application relates users to sessions, picks and messages by uid. One public match room keeps a continuous event log across game resets. A second public match would require a match key on events, picks and chat. Full snapshots simplify replay and evidence at the cost of repeated player data.
+The application relates users to sessions, picks and messages by uid. One public match room keeps a continuous event log across game resets. Sequence numbers never reset. Delivery payloads are stored with raw deflate. Readers still accept older uncompressed JSON rows.
+
+A second public match would require a match key on events, picks and chat. Full snapshots simplify replay and evidence at the cost of repeated player data.
 
 ## Wire contract
 
@@ -37,7 +39,7 @@ The application relates users to sessions, picks and messages by uid. One public
 | POST | /api/auth/signup | email, password, name → token and user |
 | POST | /api/auth/login | email, password → token and user |
 | GET | /api/matches | Includes demo and latest delivery |
-| GET | /api/matches/:id/balls?since=<seq> | balls strictly after seq |
+| GET | /api/matches/:id/balls?since=<seq> | balls strictly after seq, streamed as JSON |
 | WS | /ws?matchId=<id>&since=<seq> | type ball with increasing integer seq, plus commentary, chat and board updates |
 | POST | /api/matches/:id/predictions | innings, over, bucket. Optional game prevents stale picks across resets |
 | GET | /api/matches/:id/leaderboard | leaderboard by cumulative points |
@@ -45,7 +47,7 @@ The application relates users to sessions, picks and messages by uid. One public
 | POST | /api/matches/:id/ask | question → answer with evidence and source |
 | POST | /api/matches/:id/simulate | Admin only |
 
-Use demo for :id. Fan writes use a Bearer token, except public questions. Helper routes provide GET snapshot, GET chat and POST push under the same match prefix. Existing names are preserved. The supplied challenge did not specify additional named LLM tools.
+Use demo for :id. Fan writes use a Bearer token, except public questions. Helper routes provide GET snapshot, GET chat and POST push under the same match prefix. Existing names are preserved.
 
 ## One simulated match
 
@@ -53,23 +55,30 @@ The public match ID is always `demo`. India bats first. Each T20 gets a game num
 
 ## Delivery lifecycle
 
-1. Every 200 ms the simulator attempts a SQLite immediate transaction. It reads the last persisted delivery and exits if less than 2300 ms elapsed. The writer lock serializes automatic ticks across local processes. An admin can request an extra tick.
-2. The pure reducer advances strike, wickets, runs and target. A new row receives a sequence that never resets across innings, games or process restarts. The same transaction settles completed overs. Each pick is unique by user, game, innings and over. A pick and the first delivery race for the same writer lock.
-3. After commit the server broadcasts a ball to the local WebSocket hub and optionally publishes it over Redis. Each socket holds the last sent sequence. A gap triggers ordered reads in batches of 128. Both live dispatch and replay advance the same cursor in synchronous sections. Slow readers pause during replay and disconnect at the buffer limit. The browser only advances its cursor after receiving an ordered message.
-4. The initial delivery includes factual local commentary immediately. Background work requests a commentary choice from the configured model only while at least one fan is connected on the WebSocket hub, and at most once every 10 seconds. If nobody is connected, the stored ball keeps that local text and the model is not called. An update replaces commentary by sequence if the selection differs. Wicket pushes run outside scoring. End-of-innings highlights use the model only while a fan is connected. Ask and chat still call the model when a user asks or posts.
+1. The simulator attempts a write transaction about every 2.3 seconds. It reads the last persisted delivery and exits if too little time has elapsed. An admin can request an extra tick.
+2. The pure reducer advances strike, wickets, runs and target. A new row receives a sequence that never resets across innings, games or process restarts. The same transaction settles completed overs. Each pick is unique by user, game, innings and over.
+3. After commit the server broadcasts a ball to the local WebSocket hub and optionally publishes it over Redis. Each socket holds the last sent sequence. A gap triggers ordered reads in batches of 128. Slow readers pause during replay and disconnect at the buffer limit. The browser only advances its cursor after receiving an ordered message.
+4. The stored delivery includes factual local commentary immediately, so the live feed never waits for the model. If OpenAI is configured, the delivery is queued. Every 10 seconds the server sends up to 12 pending deliveries. The model returns one allowed phrase index per delivery. Valid choices replace the stored commentary and are pushed to connected clients. Invalid or failed selections keep the factual text and get one retry. On startup the server requeues recent deliveries that were never enriched.
+5. Wicket pushes run outside scoring. End-of-innings highlights are three verified facts, with the model only choosing which fact to lead.
 
 ## Grounding
 
-The model sees a bounded list of options. It can classify a question, choose commentary or prioritize a highlight. Background commentary and recap run only while a fan is connected, and commentary at most every 10 seconds. The server constructs every statistic from the corresponding persisted snapshot and returns its sequence as evidence. Unsupported questions receive a refusal. A wrong intent classification can still answer the wrong question. Chat uses a local denylist followed by model classification when configured. A model outage blocks moderated posts and leaves deterministic commentary and limited Q&A available.
+The model sees a bounded list of options. It can classify a question, choose commentary or prioritize a highlight. The server constructs every statistic from the corresponding persisted snapshot and returns its sequence as evidence. Unsupported questions receive a refusal. A wrong intent classification can still answer the wrong question. Chat uses a local denylist followed by model classification when configured. A model outage leaves deterministic commentary and limited Q&A available. Chat posts that need model classification fail closed if the model does not return `allow`.
 
 ## Process and data boundaries
 
-Next.js serves the App Router UI. The Node entrypoint owns HTTP API routes, upgrades and simulation. Sessions use opaque bearer tokens, hashed in SQLite with seven-day expiry. Passwords use salted scrypt. Account creation always assigns fan. Admin promotion requires local operator access. The PWA keeps the latest public score in local storage. The service worker caches the app shell and static assets. It skips API responses. The browser session token lives in local storage, making XSS prevention important.
+Next.js serves the App Router UI. The Node entrypoint owns HTTP API routes, upgrades and simulation. Sessions use opaque bearer tokens, hashed in the database with seven-day expiry. Passwords use salted scrypt. Account creation always assigns fan. Admin promotion requires local operator access. The PWA keeps the latest public score in local storage. The service worker caches the app shell and static assets. It skips API responses. The browser session token lives in local storage, making XSS prevention important.
 
-Production hosting needs one always-on Node process, HTTPS and WebSocket upgrades on the same origin. Free Render can run that process, but its filesystem is ephemeral and the instance sleeps unless it keeps receiving inbound traffic. The browser sends a WebSocket ping every 20 seconds, and the server calls its own `/api/health` every 8 minutes. SQLite remains the store because a free persistent disk is unavailable. A restart begins a new simulated match from an empty database.
+Production uses Turso so match history, users, predictions and chat survive Render Free restarts. Local development uses SQLite through the same libSQL client when Turso is not configured. Both Turso settings are required together.
+
+Render Free can sleep. The browser sends a WebSocket ping every 20 seconds, and the server calls its own `/api/health` every 8 minutes. That is a convenience, not an uptime guarantee. Hosting must remain a long-running Node process with HTTPS and WebSocket upgrades on the same origin.
 
 ## Capacity and failure modes
 
-The first bottleneck at 100,000 fans is likely outbound bandwidth or per-socket buffering. A 1.5 KB frame to 100,000 sockets costs roughly 150 MB per delivery before TLS. Measure actual payload sizes, event loop lag, queue depth and latency before sizing. Split compact deltas from snapshots, partition WebSocket gateways by match and move durable storage to Postgres for multiple hosts. Keep sequence replay as the repair mechanism. Redis Pub/Sub alone loses messages during outages.
+The first bottleneck at 100,000 fans is likely outbound bandwidth or per-socket buffering. A 1.5 KB frame to 100,000 sockets costs roughly 150 MB per delivery before TLS. Measure actual payload sizes, event loop lag, queue depth and latency before sizing. Split compact deltas from snapshots, partition WebSocket gateways by match and keep durable storage reachable from every gateway. Sequence replay remains the repair mechanism. Redis Pub/Sub alone loses messages during outages.
 
-Current Redis mode supports processes sharing a single local database on one host. A 500 ms sweep repairs missed ball events when Redis is enabled. Chat and leaderboard changes refresh on reconnect. For continuous operation monitor disk growth, model usage, connection health and certificate expiry. Full history reads and unrestricted replay from zero become expensive on a long-lived demo. Add streaming history exports, quotas and cold storage before a larger rollout.
+Current Redis mode supports processes sharing the same database. A 500 ms sweep repairs missed ball events when Redis is enabled. Chat and leaderboard changes refresh on reconnect. The public demo currently runs one Render instance. A genuine two-instance production deployment is not verified.
+
+`GET /api/matches/:id/balls?since=<seq>` streams every later ball so a long history is not assembled as one in-memory array on the server. The UI snapshot still loads only the latest 150 deliveries. Clients that reconnect from a very old cursor still receive the full gap.
+
+Background commentary batches run whenever OpenAI is configured, including when no fan is connected. That keeps the stored feed enriched and incurs ongoing model usage.

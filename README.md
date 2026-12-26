@@ -1,16 +1,19 @@
 # Krikbuzz Live
 
-A live cricket match centre for unreliable networks. A simulated India vs Australia T20 runs all day. If a fan drops offline, reconnecting replays every missed ball in order.
+Miss the network. Never miss the match.
+
+A live cricket match centre for unreliable networks. A simulated India vs Australia T20 runs continuously. If a fan drops offline, reconnecting replays every missed ball in order, reports the missed runs and wickets, and restores the latest score.
 
 - Live: https://krikbuzz-ndxl.onrender.com
 - Health: https://krikbuzz-ndxl.onrender.com/api/health
+- Source: https://github.com/ijatinydv/Krikbuzz
 
-All scores are simulated. The public match id is `demo`.
+All scores are simulated. The public match id is `demo`. No external cricket API is used.
 
 ## Try it
 
-1. Open the live link. The score should move within a few seconds.
-2. Watch as a guest, or sign in to predict and chat.
+1. Open the live link. The first load can take about a minute if the free Render instance is waking up.
+2. Watch as a guest, or sign in to predict, chat and enable wicket alerts.
 3. Turn the network off, wait for a few balls, then reconnect. Missed deliveries appear in order.
 
 | Role | Email | Password |
@@ -23,9 +26,11 @@ This public fan has no admin rights. You can also create your own account. No pu
 
 ![Krikbuzz Live architecture](docs/architecture.png)
 
-One Node process serves the Next.js UI, HTTP API, WebSocket hub and ball simulator. SQLite stores users, sequenced balls, predictions and chat. GPT-6 Luna is used only for constrained choices. Redis is optional for a second instance.
+One Node process serves the Next.js UI, HTTP API, WebSocket hub and ball simulator. Production stores users, sequenced balls, predictions and chat in Turso through libSQL. Local development falls back to a SQLite file when Turso is not configured. Delivery snapshots are compressed. GPT-6 Luna only chooses from constrained options. Redis is optional for a second instance.
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md)
+
+Verification notes: [docs/VERIFICATION.md](docs/VERIFICATION.md)
 
 ### How a reconnecting fan gets missed balls
 
@@ -37,7 +42,7 @@ The model only classifies the question into a known intent. The server computes 
 
 ### What breaks first at 100,000 fans
 
-Outbound bandwidth and per-socket buffering. Each ball is a small JSON frame sent to every connected fan. The next step is compact deltas, match-partitioned WebSocket gateways, and Postgres instead of one SQLite file.
+Outbound bandwidth and per-socket buffering. Each ball is a JSON frame sent to every connected fan. The next step is compact score deltas, match-partitioned WebSocket gateways, and a shared database sized for many writers.
 
 ## Required API
 
@@ -57,6 +62,8 @@ Outbound bandwidth and per-socket buffering. Each ball is a small JSON frame sen
 
 Fan writes use `Authorization: Bearer <token>`. Signup always creates a `fan`. Roles are enforced on the server.
 
+Helper routes used by the UI: `GET /api/matches/demo/snapshot`, `GET /api/matches/demo/chat`, `POST /api/matches/demo/push`.
+
 ## Features
 
 | Item | Status |
@@ -65,10 +72,10 @@ Fan writes use `Authorization: Bearer <token>`. Signup always creates a `fan`. R
 | M2 Live feed | Sequenced balls, legal-ball overs, run rate, looping demo |
 | M3 Realtime | WebSocket fan-out and ordered reconnect replay |
 | M4 Predictions | Next-over buckets, lock at over start, 10 / 3 / 0 scoring |
-| M5 Chat | Realtime chat, 5 messages / 10 s, AI moderation |
-| M6 AI | Commentary while a fan is watching, plus grounded Ask the match |
+| M5 Chat | Realtime chat, 5 messages / 10 s, denylist plus AI moderation |
+| M6 AI | Immediate factual commentary, batched GPT-6 Luna enrichment for every delivery, grounded Ask the match |
 | M7 UI | Mobile-first layout, loading, empty and error states |
-| G1 Redis | Implemented, optional |
+| G1 Redis | Implemented, optional. A two-instance production deployment is not verified |
 | G2 Recap | Three factual innings highlights |
 | Bonus | Offline scorecard, voice Ask, wicket push when configured |
 
@@ -78,12 +85,16 @@ Runtime model: `gpt-6-luna` via `OPENAI_API_KEY`.
 
 | Use | What the model sees | What the server does |
 | --- | --- | --- |
-| Commentary | Ball facts | Picks one allowed phrase after the ball is already live, only while a fan is connected, at most every 10 seconds |
+| Commentary | Ball facts and three allowed phrases | Each delivery is stored with factual local text immediately, then queued. Every 10 seconds a batch of up to 12 deliveries is sent. The model returns phrase indices. Invalid output keeps the factual fallback |
 | Ask | Question text | Maps intent to stored stats and evidence when a user asks |
 | Chat | Message text | Allow or block after a local denylist when a user posts |
-| Recap | Verified innings facts | Chooses a lead highlight while a fan is connected; server writes the three facts |
+| Recap | Verified innings facts | Chooses a lead highlight; the server writes the three facts |
 
 The model cannot write scores. Questions and chat text may be sent to OpenAI. Passwords and account records are not sent.
+
+Background commentary currently runs even when nobody is watching, so a live demo can keep enriching deliveries. That uses metered OpenAI calls for as long as the process is up.
+
+Development also used Cursor, Codex and Grok to implement, test and document the project. The running product calls OpenAI only through the constrained adapter in `server/openai.ts`.
 
 ## Local setup
 
@@ -96,11 +107,44 @@ npm run dev
 
 Open http://localhost:3000. Use the custom Node entrypoint. `next dev` alone does not start the match server.
 
+Without Turso settings, the server stores data in `DB_FILE` (default `data/live.sqlite`). Set both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` to use Turso.
+
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Local development |
-| `npm start` | Production. Background AI runs only while a fan is connected |
-| `npm test` | Contract, scoring, replay and grounding tests |
-| `npm run load` | 50 WebSocket clients |
+| `npm start` | Production server |
+| `npm run check` | TypeScript |
+| `npm test` | Contract, scoring, replay, grounding and commentary tests |
+| `npm run build` | Next.js production build |
+| `npm run check:history` | Scan git history for secrets |
+| `npm run verify:ai` | Live OpenAI grounding, commentary and moderation smoke test |
+| `npm run load -- <url>` | 50 WebSocket clients, clock-calibrated latency, reconnect replay |
+| `node scripts/check-live.mjs <url>` | Health, auth, Ask, abuse rejection and commentary coverage |
+| `npm run browser -- <url>` | Responsive layout, Ask, catch-up and offline reload |
+| `node scripts/bonus.mjs <url>` | Synthetic voice Ask and injected push display |
 
-`OPENAI_API_KEY` enables GPT-6 Luna. Background commentary and recap call the model only while at least one fan is on the WebSocket, and commentary at most every 10 seconds. Ask and chat still call it when a user asks or posts. Without a key, commentary and Ask use local fallbacks.
+`OPENAI_API_KEY` enables GPT-6 Luna. Without a key, commentary and Ask use local fallbacks, and chat uses the denylist only.
+
+## Deploy
+
+The live service is Render Free in Oregon, using the existing custom Node server. Do not deploy this app as a static or serverless Next.js site: that omits the WebSocket hub and simulator.
+
+1. Create a free Turso database and copy its URL and token.
+2. Create a Render web service from this repository.
+3. Build: `npm ci && npm run build`
+4. Start: `npm start`
+5. Health check: `/api/health`
+6. Set `NODE_ENV=production`, `SEED_DEMO_FAN=true`, `OPENAI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and the three VAPID variables.
+
+`render.yaml` lists the same settings. Secrets stay in the host dashboard.
+
+Render Free can sleep when idle. The browser sends a WebSocket heartbeat, and the server requests its own `/api/health` every 8 minutes. That does not guarantee uninterrupted uptime.
+
+## Limits
+
+- The demo is simulated cricket, not a real match feed.
+- Ask the match answers current-innings questions only.
+- A reconnecting client may replay a long gap; history is streamed, but a very old `since=0` client still receives every stored ball.
+- Push delivery depends on the browser, permission state and the push service. Private windows often block Web Push.
+- Voice Ask needs a browser speech API and microphone permission.
+- Redis fan-out is implemented for a second process, but the public demo currently runs one instance.
