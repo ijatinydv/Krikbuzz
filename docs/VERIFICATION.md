@@ -2,9 +2,9 @@
 
 This file records checks that were actually run. It is not a guarantee of future results.
 
-## Local automated tests
+Date: 26 December 2026. Live URL: https://krikbuzz-ndxl.onrender.com
 
-Commands:
+## Local automated tests
 
 ```sh
 npm run check
@@ -14,47 +14,71 @@ npm run check:history
 npm run verify:ai
 ```
 
-On 26 December 2026, before the documentation update:
+Results from this pass:
 
 - `npm run check` passed
 - `npm test` passed 8/8
 - `npm run build` passed
+- `npm run check:history` found no secrets in 35 commits
 - `npm run verify:ai` passed grounding, commentary, clean chat, non-denylisted abuse rejection, historical refusal and three recap facts
 
-## Production persistence evidence
+## Production persistence across redeploy
 
-These values were recorded from the live Turso-backed service and must survive a later redeploy:
+Commit `a7ddf2c` was pushed to `main` and Render redeployed. After that deploy:
 
-| Check | Value |
+| Check | Result |
 | --- | --- |
+| Snapshot storage | `turso` |
+| Snapshot AI | `true` |
 | Delivery 12 timestamp | `1798255686013` |
-| Game 1, innings 1, over 3 runs | 8 |
-| Demo fan leaderboard points | at least 10 |
-| Storage snapshot | `turso` |
+| Game 1, innings 1, over 3 | 6 deliveries, 8 runs |
+| Demo fan leaderboard | uid 1, 10 points |
+| Sequence after deploy | continued from 402 to 404, then kept increasing |
+| Match identity | Simulation continued as game 2 |
 
-Query delivery 12 with `GET /api/matches/demo/balls?since=11` and read only the first returned ball. Do not load the full history into memory.
+Delivery 12 was read from `GET /api/matches/demo/balls?since=11` without printing the full history.
 
-## Earlier production benchmark
+## Production functional checks
 
-A previous 50-client run against https://krikbuzz-ndxl.onrender.com reported:
+`node scripts/check-live.mjs https://krikbuzz-ndxl.onrender.com` passed:
+
+- health `{ "status": "ok" }`
+- grounded top-scorer answer and historical refusal from OpenAI
+- demo fan login
+- fan denied admin simulate
+- denylisted abuse rejected
+- 4 of 4 settled deliveries had AI commentary
+
+`npm run browser -- https://krikbuzz-ndxl.onrender.com` with `CHECK_OPENAI=1` and `CHECK_DEMO_FAN=1` passed responsive widths 1440 / 820 / 390 / 320, grounded Ask, demo fan login, Smart Catch-Up and offline reload.
+
+`node scripts/bonus.mjs https://krikbuzz-ndxl.onrender.com` passed synthetic speech recognition to a real Ask submission, and injected Chrome push to service-worker notification display.
+
+## Production 50-client benchmark
+
+`npm run load -- https://krikbuzz-ndxl.onrender.com`:
 
 ```json
 {
-  "first": 18,
-  "last": 23,
+  "first": 439,
+  "last": 444,
   "ordered": 300,
-  "maxUpperMs": 381,
+  "maxUpperMs": 303,
   "replayed": 6,
   "liveAfterReplay": true
 }
 ```
 
-That run waited for all 50 sockets to connect, calibrated clocks with WebSocket probes, then measured six live deliveries per client. Connection setup took 16.682 seconds and was excluded from live-delivery latency. These numbers will be replaced after the next production rerun.
+50 handshakes took 16411 ms. That setup time is separate from live-delivery latency. All 300 live events were ordered, and the conservative latency upper bound was 303 ms.
 
 ## Push, voice and Redis
 
-- Headless Chrome previously failed a real push subscription with a permission error. Private or automated windows often cannot use Web Push.
-- A local Chrome profile with notification permission granted successfully created and removed a wicket-alert subscription after the VAPID key was passed as bytes.
-- Physical-phone delivery has not been observed here.
+- A desktop Chrome profile with notification permission granted subscribed to wicket alerts on the live URL. `POST /api/matches/demo/push` returned 200, and the bell switched to the enabled state.
+- Headless or private windows can still fail Web Push. Physical-phone delivery was not observed in this pass.
 - Voice Ask was tested with an injected transcript. Actual microphone capture still needs a person at the device.
 - Redis Pub/Sub is implemented. A two-instance production deployment is not verified.
+
+## Remaining limits
+
+- Render Free can sleep. The keep-alive requests do not guarantee uptime through 31 January 2027.
+- Ask the match answers current-innings questions only.
+- Background commentary continues while the process is up, including with no viewers, and uses metered OpenAI calls.
