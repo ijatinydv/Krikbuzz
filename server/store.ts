@@ -7,7 +7,14 @@ import {
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { deliver, bucket, points, type Ball } from "./cricket.ts";
+import {
+  deliver,
+  bucket,
+  points,
+  needsHydration,
+  rebuildAggregates,
+  type Ball,
+} from "./cricket.ts";
 import {
   commentaryDecision,
   commentaryProvenance,
@@ -127,37 +134,56 @@ export const chats = async () =>
   ).reverse();
 export const saveBall = (b: Ball) =>
   run(db, "UPDATE balls SET payload=? WHERE seq=?", pack(b), b.seq);
+let recentDeliveries: Ball[] = [];
+let cachedSeq = 0;
+
+async function inningsHistory(tx: Transaction, game: number, innings: number) {
+  return balls(tx, "WHERE game=? AND innings=? ORDER BY seq", game, innings);
+}
+
+async function hydrateState(tx: Transaction, prev?: Ball) {
+  if (!prev || !needsHydration(prev.state)) return prev;
+  const history = await inningsHistory(tx, prev.game, prev.innings);
+  return { ...prev, state: rebuildAggregates(prev.state, history) };
+}
+
+async function recentFor(tx: Transaction, prev?: Ball) {
+  if (!prev) {
+    recentDeliveries = [];
+    cachedSeq = 0;
+    return recentDeliveries;
+  }
+  if (cachedSeq === prev.seq && recentDeliveries.at(-1)?.seq === prev.seq)
+    return recentDeliveries.filter(
+      (item) => item.game === prev.game && item.innings === prev.innings,
+    );
+  recentDeliveries = (
+    await balls(
+      tx,
+      "WHERE game=? AND innings=? ORDER BY seq DESC LIMIT 12",
+      prev.game,
+      prev.innings,
+    )
+  ).reverse();
+  cachedSeq = prev.seq;
+  return recentDeliveries;
+}
+
 export function tick(force = false) {
   return atomic(async (tx) => {
-    const prev = await last(tx);
+    const stored = await last(tx);
     const minGap = process.env.NODE_ENV === "test" ? 15 : 2300;
-    if (!force && prev && Date.now() - prev.at < minGap) return;
+    if (!force && stored && Date.now() - stored.at < minGap) return;
+    const prev = await hydrateState(tx, stored);
     const b = deliver(prev?.state);
     const { game, innings, over } = b;
-    const recent = (
-      await balls(
-        tx,
-        "WHERE game=? AND innings=? ORDER BY seq DESC LIMIT 12",
-        game,
-        innings,
-      )
-    ).reverse();
+    const recent = await recentFor(tx, prev);
     const decision = commentaryDecision(
       { ...b, seq: (prev?.seq ?? 0) + 1 },
       recent,
     );
     const at = Date.now();
-    const summary = b.state.ended
-      ? highlightDecision(b, [
-          ...(await balls(
-            tx,
-            "WHERE game=? AND innings=? ORDER BY seq",
-            game,
-            innings,
-          )),
-          b,
-        ])
-      : undefined;
+    const summary = b.state.ended ? highlightDecision(b) : undefined;
     const payload = {
       ...b,
       at,
@@ -184,16 +210,7 @@ export function tick(force = false) {
       pack(payload),
     );
     if (b.state.ended || (b.legal && b.state.legal % 6 === 0)) {
-      const total = (
-        await balls(
-          tx,
-          "WHERE game=? AND innings=? AND over=?",
-          game,
-          innings,
-          over,
-        )
-      ).reduce((n, x) => n + x.runs, 0);
-      const actual = bucket(total);
+      const actual = bucket(b.state.overRuns ?? 0);
       await run(
         tx,
         "UPDATE picks SET points=CASE bucket WHEN '0-5' THEN ? WHEN '6-10' THEN ? ELSE ? END WHERE game=? AND innings=? AND over=?",
@@ -212,6 +229,11 @@ export function tick(force = false) {
           innings,
         );
     }
-    return { ...payload, seq } as Ball;
+    const saved = { ...payload, seq } as Ball;
+    recentDeliveries = [...recent, saved]
+      .filter((item) => item.game === game && item.innings === innings)
+      .slice(-12);
+    cachedSeq = seq;
+    return saved;
   });
 }
