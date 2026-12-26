@@ -440,3 +440,39 @@ input:focus-visible {
     scrollbar-width: none;
   }
 }
+.rank {
+  padding: 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.rank > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lavender);
+  color: var(--accent);
+  font-weight: 800;
+  flex: none;
+}
+.rank.mine {
+  background: var(--lavender);
+  border-radius: 12px;
+}
+.rank b {
+  white-space: nowrap;
+}
+.recap details[open] {
+  max-height: 260px;
+  overflow: auto;
+}
+.recap-strip {
+  max-height: 120px;
+  overflow: auto;
+}
+.bell[aria-pressed="true"] {
+  background: var(--lavender);
+  color: var(--accent);
+}

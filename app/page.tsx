@@ -23,6 +23,14 @@ import { buckets, type Ball } from "../server/cricket";
 
 const tabs = ["Live feed", "Scorecard", "Leaderboard", "Ask the match"];
 const icons = [Activity, ChartNoAxesColumn, Trophy, Sparkles];
+function quantity(n: number, unit: string) {
+  return n + " " + unit + (n === 1 ? "" : "s");
+}
+function vapidKey(value: string) {
+  const padded = value + "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 function Mark({ b }: { b: Ball }) {
   return <span className={"mark m" + b.result}>{b.result}</span>;
 }
@@ -58,7 +66,74 @@ export default function Home() {
     [note, notify] = useState(""),
     [pick, save] = useState(""),
     [filter, filterBy] = useState("All"),
-    [alerts, enable] = useState(false);
+    [alerts, enable] = useState(false),
+    [registering, registerPush] = useState(false);
+  useEffect(() => {
+    if (
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window) ||
+      process.env.NODE_ENV !== "production"
+    )
+      return;
+    void navigator.serviceWorker.ready
+      .then((r) => r.pushManager.getSubscription())
+      .then((sub) => enable(!!sub))
+      .catch(() => enable(false));
+  }, []);
+  async function toggleAlerts() {
+    if (
+      !key ||
+      !("PushManager" in window) ||
+      !("serviceWorker" in navigator) ||
+      !("Notification" in window) ||
+      process.env.NODE_ENV !== "production"
+    )
+      return notify(
+        "Push is unavailable. Try Chrome or install this app on your phone.",
+      );
+    if (!alerts && !guard()) return;
+    registerPush(true);
+    try {
+      if (!alerts && (await Notification.requestPermission()) !== "granted")
+        return notify(
+          "Notifications blocked. Allow them in your site settings.",
+        );
+      const reg = await navigator.serviceWorker.ready;
+      const current = await reg.pushManager.getSubscription();
+      if (alerts) {
+        if (current) await current.unsubscribe();
+        enable(false);
+        return notify("Wicket alerts turned off");
+      }
+      const sub =
+        current ||
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: vapidKey(key),
+        }));
+      try {
+        await request(path + "push", sub);
+      } catch (e) {
+        if (!current) await sub.unsubscribe();
+        throw e;
+      }
+      enable(true);
+      notify("Wicket alerts enabled");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      if (/incognito|private/i.test(message))
+        return notify(
+          "Push is unavailable in private browsing. Open the match in a normal window.",
+        );
+      if (e instanceof DOMException || /push|subscription/i.test(message))
+        return notify(
+          "Push registration failed. Check browser permissions and try again.",
+        );
+      throw e;
+    } finally {
+      registerPush(false);
+    }
+  }
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     login(JSON.parse(localStorage.session || "null"));
@@ -110,7 +185,7 @@ export default function Home() {
               ? "Match server unavailable · Retrying…"
               : "Connecting to the match…"}
         </h2>
-        <p>The demo match keeps running even if this screen is still loading.</p>
+        <p>The first connection can take a minute while the demo wakes up.</p>
       </main>
     );
   const s = b.state,
@@ -125,7 +200,8 @@ export default function Home() {
   const innings = rollover ? (india ? 2 : 1) : b.innings;
   const prefix = [session?.user.id, game, innings, upcoming, ""].join(":");
   const selected = pick.startsWith(prefix) ? pick.slice(prefix.length) : "";
-  const highlights = balls.findLast((a) => a.summary)?.summary;
+  const recap = balls.findLast((a) => a.summary);
+  const highlights = recap?.summary;
   const feed = balls
     .filter((x) => x.game === b.game && x.innings === b.innings)
     .filter(
@@ -168,28 +244,13 @@ export default function Home() {
           </button>
           <button
             className="bell"
-            aria-label="Enable wicket alerts"
-            onClick={() =>
-              guard() &&
-              run(async () => {
-                if (
-                  !key ||
-                  !("PushManager" in window) ||
-                  process.env.NODE_ENV !== "production"
-                )
-                  return notify(
-                    "Wicket alerts require push configuration and a supported browser.",
-                  );
-                const reg = await navigator.serviceWorker.ready;
-                const sub = await reg.pushManager.subscribe({
-                  userVisibleOnly: true,
-                  applicationServerKey: key,
-                });
-                await request(path + "push", sub);
-                enable(true);
-                notify("Wicket alerts enabled");
-              })
+            aria-label={
+              alerts ? "Disable wicket alerts" : "Enable wicket alerts"
             }
+            aria-pressed={alerts}
+            disabled={registering}
+            title={alerts ? "Disable wicket alerts" : "Enable wicket alerts"}
+            onClick={() => run(toggleAlerts)}
           >
             {alerts ? <Check /> : <Bell />}
           </button>
@@ -292,9 +353,17 @@ export default function Home() {
                 </button>
                 <h3>Welcome back</h3>
                 <p>
-                  You missed {missed.length} deliveries ·{" "}
-                  {missed.reduce((n, x) => n + x.runs, 0)} runs ·{" "}
-                  {missed.filter((x) => x.result === "W").length} wickets
+                  You missed {missed.length}{" "}
+                  {missed.length === 1 ? "delivery" : "deliveries"} ·{" "}
+                  {quantity(
+                    missed.reduce((n, x) => n + x.runs, 0),
+                    "run",
+                  )}{" "}
+                  ·{" "}
+                  {quantity(
+                    missed.filter((x) => x.result === "W").length,
+                    "wicket",
+                  )}
                 </p>
                 <div className="strip recap-strip">
                   {missed.map((x) => (
@@ -304,7 +373,12 @@ export default function Home() {
                 <details>
                   <summary>Review deliveries</summary>
                   {missed.map((x) => (
-                    <p key={x.seq}>{x.commentary}</p>
+                    <p key={x.seq}>
+                      <b>
+                        {x.over - 1}.{x.delivery}
+                      </b>{" "}
+                      · {x.commentary} · {x.state.runs}/{x.state.wickets}
+                    </p>
                   ))}
                 </details>
               </article>
@@ -422,7 +496,10 @@ export default function Home() {
                   )}
                   {highlights && (
                     <div className="recap">
-                      <h3>Last innings</h3>
+                      <h3>
+                        {recap?.innings === 1 ? "India" : "Australia"} · Game{" "}
+                        {recap?.game} recap
+                      </h3>
                       {highlights.map((h) => (
                         <p key={h}>{h}</p>
                       ))}
@@ -436,8 +513,15 @@ export default function Home() {
                     <Trophy /> All-time leaders
                   </h3>
                   {leaderboard.map((l, i) => (
-                    <p className="line" key={l.uid}>
-                      {i + 1}. {l.name}
+                    <p
+                      className={
+                        "rank line " +
+                        (l.uid === session?.user.id ? "mine" : "")
+                      }
+                      key={l.uid}
+                    >
+                      <span>{i + 1}</span> {l.name}{" "}
+                      {l.uid === session?.user.id && <small>You</small>}
                       <b className="right">{l.points} pts</b>
                     </p>
                   ))}
