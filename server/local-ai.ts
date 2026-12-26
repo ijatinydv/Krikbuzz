@@ -80,17 +80,63 @@ export function commentaryDecision(
         item.candidate.tags.includes("milestone") &&
         (item.candidate.id === "fifty" || item.candidate.id === "hundred"),
     );
+    const needsFreeHit = (ctx.freeHit || ctx.key === "Nb") && !ctx.ended;
+    const partnershipMark =
+      ranked.find(
+        (item) =>
+          item.candidate.id.startsWith("partnership") &&
+          (!needsFreeHit || item.candidate.tags.includes("freehit")),
+      ) ??
+      ranked.find((item) => item.candidate.id.startsWith("partnership"));
+    const outcome = ranked.find((item) =>
+      item.candidate.tags.includes("outcome"),
+    );
+    const freeHitLine = ranked.find((item) =>
+      item.candidate.tags.includes("freehit"),
+    );
     const chosen =
-      (ctx.justFifty || ctx.justHundred) &&
-      !ctx.winning &&
-      !ctx.allOut &&
-      milestone
-        ? milestone.candidate
-        : (ranked.find((item) => !recentIds.has(item.candidate.id))?.candidate ??
-          ranked[0].candidate);
+      ctx.winning && outcome
+        ? outcome.candidate
+        : (ctx.justFifty || ctx.justHundred) &&
+            !ctx.winning &&
+            !ctx.allOut &&
+            milestone
+          ? milestone.candidate
+          : (ctx.partnershipFifty || ctx.partnershipHundred) &&
+              !ctx.winning &&
+              partnershipMark
+            ? partnershipMark.candidate
+            : (ctx.freeHit || ctx.key === "Nb") && !ctx.ended && freeHitLine
+              ? freeHitLine.candidate
+              : (ranked.find((item) => !recentIds.has(item.candidate.id))
+                  ?.candidate ?? ranked[0].candidate);
     const text = fillCommentary(chosen.text, ctx);
     if (!text || text.includes("{") || !text.includes(ball.batter))
       throw Error("ungrounded commentary");
+    if (/another dot/i.test(text) && ctx.consecutiveDots < 2)
+      throw Error("unsupported streak");
+    if (/three dots in a row/i.test(text) && ctx.consecutiveDots < 3)
+      throw Error("unsupported streak");
+    if (/back-to-back/i.test(text) && ctx.consecutiveBoundaries < 2)
+      throw Error("unsupported streak");
+    if (/carries over/i.test(text) && !ctx.freeHitNext)
+      throw Error("unsupported free hit");
+    if (/another delivery/i.test(text) && ctx.ended)
+      throw Error("innings already ended");
+    if (/rotates the strike/i.test(text) && !ctx.strikeRotated)
+      throw Error("unsupported strike rotation");
+    if (/keeps strike/i.test(text) && (ctx.ended || ctx.key !== "Wd"))
+      throw Error("unsupported strike claim");
+    if (/fifty partnership/i.test(text) && !ctx.partnershipFifty)
+      throw Error("unsupported partnership");
+    if (/50-run partnership/i.test(text) && !ctx.partnershipFifty)
+      throw Error("unsupported partnership");
+    if (/100-run partnership/i.test(text) && !ctx.partnershipHundred)
+      throw Error("unsupported partnership");
+    if (/another no-ball/i.test(text) && !ctx.previousNoBall)
+      throw Error("unsupported streak");
+    if (/back-to-back sixes/i.test(text) && ctx.consecutiveSixes < 2)
+      throw Error("unsupported streak");
     return {
       text,
       source: "local-ml" as const,
@@ -110,23 +156,22 @@ export function localCommentary(
 }
 
 function factualHighlights(ball: HighlightBall) {
-  const s = ball.state;
-  const overs = s.overs ?? Math.floor(s.legal / 6) + "." + (s.legal % 6);
-  const top = [...s.players].sort((a, c) => c.runs - a.runs)[0];
-  const lines = [
-    "Final score " + s.runs + "/" + s.wickets + " in " + overs + " overs",
-    top?.runs
-      ? top.name + " scored " + top.runs + " off " + top.balls
-      : "No batter scored in this innings",
-    s.first
-      ? s.runs > s.first.runs
-        ? "Chase completed"
-        : s.runs === s.first.runs
-          ? "Scores tied at " + s.runs
-          : "Finished short of " + (s.first.runs + 1)
-      : "Target " + (s.runs + 1),
-  ];
-  return lines;
+  const candidates = highlightCandidates(ball);
+  const picked = selectDiverseHighlights(candidates);
+  if (picked.length < 3) {
+    for (const candidate of candidates) {
+      if (picked.some((item) => item.text === candidate.text)) continue;
+      if (
+        picked.some((item) =>
+          item.overlap.some((key) => candidate.overlap.includes(key)),
+        )
+      )
+        continue;
+      picked.push(candidate);
+      if (picked.length === 3) break;
+    }
+  }
+  return picked.map((item) => item.text);
 }
 
 export function highlightDecision(
@@ -153,7 +198,12 @@ export function highlightDecision(
     const picked = selectDiverseHighlights(ranked);
     if (picked.length < 3) {
       for (const candidate of ranked) {
-        if (picked.some((item) => item.group === candidate.group)) continue;
+        if (
+          picked.some((item) =>
+            item.overlap.some((key) => candidate.overlap.includes(key)),
+          )
+        )
+          continue;
         picked.push(candidate);
         if (picked.length === 3) break;
       }

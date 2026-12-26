@@ -56,6 +56,14 @@ export type HighlightBall = {
     ended?: boolean;
     first: { runs: number; wickets: number; legal: number } | null;
     players: PlayerFact[];
+    partnership?: State["partnership"];
+    bestPartnership?: number;
+    extras?: number;
+    dots?: number;
+    bowling?: State["bowling"];
+    powerplay?: State["powerplay"];
+    deathRuns?: number;
+    maxCollapse?: number;
   };
 };
 
@@ -84,6 +92,9 @@ export type CommentaryContext = {
   freeHitNext: boolean;
   consecutiveDots: number;
   consecutiveBoundaries: number;
+  consecutiveSixes: number;
+  previousLegalDot: boolean;
+  previousNoBall: boolean;
   overEnded: boolean;
   overRuns: number;
   batterRuns: number;
@@ -93,6 +104,7 @@ export type CommentaryContext = {
   strikeRotated: boolean;
   partnership: number;
   partnershipFifty: boolean;
+  partnershipHundred: boolean;
   powerplayEnd: boolean;
   chase: boolean;
   needed: number;
@@ -110,6 +122,7 @@ export type CommentaryContext = {
 export type HighlightCandidate = {
   id: string;
   group: string;
+  overlap: string[];
   text: string;
   features: number[];
 };
@@ -151,29 +164,42 @@ export function buildCommentaryContext(
   let consecutiveDots = 0;
   for (let i = history.length - 1; i >= 0; i--) {
     const item = history[i];
-    if (!item.legal) continue;
+    if (!item.legal) break;
     if (resultKey(item.result) === "0") consecutiveDots++;
     else break;
   }
   let consecutiveBoundaries = 0;
   for (let i = history.length - 1; i >= 0; i--) {
     const item = history[i];
-    if (!item.legal) continue;
+    if (!item.legal) break;
     const value = resultKey(item.result);
     if (value === "4" || value === "6") consecutiveBoundaries++;
     else break;
   }
+  let consecutiveSixes = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i];
+    if (!item.legal) break;
+    if (resultKey(item.result) === "6") consecutiveSixes++;
+    else break;
+  }
+  const previous = prior.at(-1);
+  const previousLegalDot = !!(
+    previous?.legal && resultKey(previous.result) === "0"
+  );
+  const previousNoBall = resultKey(previous?.result ?? "") === "Nb";
   const overBalls = history.filter((item) => item.over === ball.over);
   const overEnded = !!(ball.legal && state && state.legal % 6 === 0);
   const batter = state?.players.find((player) => player.name === ball.batter);
   const scored = scoredOffBat(ball);
   const batterRuns = batter?.runs ?? scored;
   const batterBalls = batter?.balls ?? (ball.legal ? 1 : 0);
-  let partnership = 0;
-  for (let i = history.length - 1; i >= 0; i--) {
-    partnership += history[i].runs;
-    if (resultKey(history[i].result) === "W") break;
-  }
+  const tracked = state?.partnership;
+  const partnership =
+    tracked && !tracked.unknown
+      ? tracked.runs
+      : 0;
+  const previousPartnership = partnership - ball.runs;
   const first = state?.first ?? null;
   const target = first ? first.runs + 1 : state ? state.runs + 1 : 0;
   const needed = first ? Math.max(0, target - state!.runs) : 0;
@@ -198,8 +224,11 @@ export function buildCommentaryContext(
     freeHitNext: !!state?.free && !ended,
     consecutiveDots,
     consecutiveBoundaries,
+    consecutiveSixes,
+    previousLegalDot,
+    previousNoBall,
     overEnded,
-    overRuns: overBalls.reduce((sum, item) => sum + item.runs, 0),
+    overRuns: state?.overRuns ?? overBalls.reduce((sum, item) => sum + item.runs, 0),
     batterRuns,
     batterBalls,
     justFifty: batterRuns >= 50 && batterRuns - scored < 50,
@@ -208,7 +237,17 @@ export function buildCommentaryContext(
       ball.legal && scored % 2 === 1 && !overEnded && key !== "W",
     partnership,
     partnershipFifty:
-      key !== "W" && partnership >= 50 && partnership - ball.runs < 50,
+      !!tracked &&
+      !tracked.unknown &&
+      key !== "W" &&
+      partnership >= 50 &&
+      previousPartnership < 50,
+    partnershipHundred:
+      !!tracked &&
+      !tracked.unknown &&
+      key !== "W" &&
+      partnership >= 100 &&
+      previousPartnership < 100,
     powerplayEnd: !!(ball.legal && state?.legal === 36 && !ended),
     chase: ball.innings === 2 && !!first,
     needed,
@@ -236,7 +275,11 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "dot-quiet",
     text: "{bowler} keeps {batter} quiet. Another dot.",
     tags: ["generic"],
-    eligible: (ctx) => resultIs(ctx, "0") && !ctx.freeHit && ctx.consecutiveDots < 3,
+    eligible: (ctx) =>
+      resultIs(ctx, "0") &&
+      !ctx.freeHit &&
+      ctx.previousLegalDot &&
+      ctx.consecutiveDots === 2,
   },
   {
     id: "dot-score",
@@ -267,11 +310,12 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "dot-three",
     text: "{batter} is tied down. Three dots in a row.",
     tags: ["pattern"],
-    eligible: (ctx) => resultIs(ctx, "0") && ctx.consecutiveDots >= 3,
+    eligible: (ctx) =>
+      resultIs(ctx, "0") && ctx.consecutiveDots >= 3 && !ctx.freeHit,
   },
   {
     id: "dot-free",
-    text: "Free hit for {batter}, and still a dot off {bowler}.",
+    text: "Free hit for {batter}, and a dot off {bowler}.",
     tags: ["freehit"],
     eligible: (ctx) => resultIs(ctx, "0") && ctx.freeHit,
   },
@@ -377,6 +421,13 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     eligible: (ctx) => resultIs(ctx, "4") && !ctx.winning,
   },
   {
+    id: "four-together",
+    text: "Back-to-back boundaries. {batter} hits four off {bowler}.",
+    tags: ["pattern"],
+    eligible: (ctx) =>
+      resultIs(ctx, "4") && ctx.consecutiveBoundaries >= 2 && !ctx.winning,
+  },
+  {
     id: "four-powerplay",
     text: "Powerplay four for {batter} off {bowler}.",
     tags: ["phase"],
@@ -419,6 +470,23 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     text: "{batter} hits six off {bowler}. {team} are {score}.",
     tags: ["score"],
     eligible: (ctx) => resultIs(ctx, "6") && !ctx.winning,
+  },
+  {
+    id: "six-together",
+    text: "Back-to-back sixes. {batter} hits six off {bowler}.",
+    tags: ["pattern"],
+    eligible: (ctx) =>
+      resultIs(ctx, "6") && ctx.consecutiveSixes >= 2 && !ctx.winning,
+  },
+  {
+    id: "six-boundary-together",
+    text: "Back-to-back boundaries. {batter} hits six off {bowler}.",
+    tags: ["pattern"],
+    eligible: (ctx) =>
+      resultIs(ctx, "6") &&
+      ctx.consecutiveBoundaries >= 2 &&
+      ctx.consecutiveSixes < 2 &&
+      !ctx.winning,
   },
   {
     id: "six-powerplay",
@@ -505,7 +573,7 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "wide-score",
     text: "Wide from {bowler}. {batter} keeps strike. {team} are {score}.",
     tags: ["score"],
-    eligible: (ctx) => resultIs(ctx, "Wd") && !ctx.freeHit,
+    eligible: (ctx) => resultIs(ctx, "Wd") && !ctx.freeHit && !ctx.ended,
   },
   {
     id: "wide-free",
@@ -517,7 +585,13 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "wide-end",
     text: "Wide from {bowler}. {batter} sees the innings end at {score}.",
     tags: ["outcome"],
-    eligible: (ctx) => resultIs(ctx, "Wd") && ctx.ended,
+    eligible: (ctx) => resultIs(ctx, "Wd") && ctx.ended && !ctx.winning,
+  },
+  {
+    id: "wide-win",
+    text: "Wide from {bowler}. {batter} sees {team} complete the chase.",
+    tags: ["outcome"],
+    eligible: (ctx) => resultIs(ctx, "Wd") && ctx.winning,
   },
   {
     id: "nb-free",
@@ -529,7 +603,18 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "nb-carry",
     text: "Another no-ball from {bowler}. The free hit carries over for {batter}.",
     tags: ["freehit"],
-    eligible: (ctx) => resultIs(ctx, "Nb") && ctx.freeHit && ctx.freeHitNext,
+    eligible: (ctx) =>
+      resultIs(ctx, "Nb") && ctx.freeHit && ctx.freeHitNext && ctx.previousNoBall,
+  },
+  {
+    id: "nb-carry-extra",
+    text: "No-ball from {bowler}. The free hit carries over for {batter}.",
+    tags: ["freehit"],
+    eligible: (ctx) =>
+      resultIs(ctx, "Nb") &&
+      ctx.freeHit &&
+      ctx.freeHitNext &&
+      !ctx.previousNoBall,
   },
   {
     id: "nb-plain",
@@ -553,19 +638,50 @@ export const COMMENTARY_CANDIDATE_LIST: CommentaryCandidate[] = [
     id: "fifty",
     text: "Fifty for {batter}, {batterRuns} off {batterBalls} balls.",
     tags: ["milestone"],
-    eligible: (ctx) => ctx.justFifty && !ctx.justHundred,
+    eligible: (ctx) => ctx.justFifty && !ctx.justHundred && !ctx.winning,
   },
   {
     id: "hundred",
     text: "Hundred for {batter}, {batterRuns} off {batterBalls} balls.",
     tags: ["milestone"],
-    eligible: (ctx) => ctx.justHundred,
+    eligible: (ctx) => ctx.justHundred && !ctx.winning,
   },
   {
     id: "partnership-fifty",
     text: "A 50-run partnership for {team}. {batter} is batting.",
     tags: ["milestone"],
     eligible: (ctx) => ctx.partnershipFifty && !ctx.ended,
+  },
+  {
+    id: "partnership-four",
+    text: "Four for {batter}! That brings up a fifty partnership.",
+    tags: ["milestone"],
+    eligible: (ctx) =>
+      resultIs(ctx, "4") && ctx.partnershipFifty && !ctx.winning,
+  },
+  {
+    id: "partnership-hundred",
+    text: "A 100-run partnership for {team}. {batter} is batting.",
+    tags: ["milestone"],
+    eligible: (ctx) => ctx.partnershipHundred && !ctx.ended,
+  },
+  {
+    id: "partnership-fifty-freehit",
+    text: "A 50-run partnership for {team}. Free hit for {batter}.",
+    tags: ["milestone", "freehit"],
+    eligible: (ctx) =>
+      ctx.partnershipFifty &&
+      !ctx.ended &&
+      (ctx.freeHit || ctx.key === "Nb" || (ctx.key === "Wd" && ctx.freeHit)),
+  },
+  {
+    id: "partnership-hundred-freehit",
+    text: "A 100-run partnership for {team}. Free hit for {batter}.",
+    tags: ["milestone", "freehit"],
+    eligible: (ctx) =>
+      ctx.partnershipHundred &&
+      !ctx.ended &&
+      (ctx.freeHit || ctx.key === "Nb" || (ctx.key === "Wd" && ctx.freeHit)),
   },
   {
     id: "powerplay-end",
@@ -799,6 +915,8 @@ function highlightFeatures(
     "death",
     "partnership",
     "collapse",
+    "extras",
+    "dots",
   ];
   return [
     1,
@@ -832,33 +950,52 @@ export function highlightCandidates(
   const sixes = s.players.reduce((n, p) => n + p.sixes, 0);
   const overs = s.overs ?? completedOvers(s.legal);
   const balls = inningsBalls(b, history);
+  const leaders = s.players.filter((player) => player.runs === top.runs && top.runs > 0);
+  const extras =
+    s.extras ??
+    balls.filter((item) => !item.legal).reduce((n, item) => n + item.runs, 0);
+  const dots =
+    s.dots ??
+    balls.filter((item) => item.legal && resultKey(item.result) === "0").length;
   const items: HighlightCandidate[] = [
     {
       id: "score",
       group: "score",
+      overlap: ["score"],
       text:
         battingTeam(b.innings) +
-        " finished on " +
+        " finish on " +
         s.runs +
         "/" +
         s.wickets +
-        " in " +
+        " after " +
         overs +
         " overs",
       features: highlightFeatures("score", s.runs, b.innings, !!s.ended),
     },
     {
       id: "top",
-      group: "batting:" + top.name,
-      text: top.runs
-        ? top.name + " led the innings with " + top.runs + " off " + top.balls
-        : "No batter scored in this innings",
+      group: "batting:" + (leaders[0]?.name ?? top.name),
+      overlap: top.runs
+        ? leaders.map((player) => "bat:" + player.name)
+        : ["score", "bat-empty"],
+      text: !top.runs
+        ? "No batter scored in this innings"
+        : leaders.length > 1
+          ? leaders.map((player) => player.name).join(" and ") +
+            " share the top score with " +
+            top.runs
+          : top.name + " leads the scoring with " + top.runs + " off " + top.balls,
       features: highlightFeatures("top", top.runs, b.innings, !!s.ended),
     },
     {
       id: "boundaries",
       group: "boundaries",
-      text: fours + " fours and " + sixes + " sixes in the innings",
+      overlap: ["boundaries"],
+      text:
+        fours + sixes
+          ? fours + " fours and " + sixes + " sixes in the innings"
+          : "No boundaries were hit",
       features: highlightFeatures(
         "boundaries",
         fours + sixes,
@@ -869,20 +1006,42 @@ export function highlightCandidates(
     {
       id: "wickets",
       group: "wickets",
-      text: s.wickets + " wickets fell",
+      overlap: ["wickets"],
+      text: s.wickets ? s.wickets + " wickets fell" : "No wickets fell",
       features: highlightFeatures("wickets", s.wickets, b.innings, !!s.ended),
     },
     {
       id: "rate",
       group: "rate",
+      overlap: ["rate"],
       text: "Innings run rate " + (s.runRate ?? 0),
       features: highlightFeatures("rate", s.runRate ?? 0, b.innings, !!s.ended),
     },
+    {
+      id: "extras",
+      group: "extras",
+      overlap: ["extras"],
+      text: extras ? extras + " extras in the innings" : "No extras were conceded",
+      features: highlightFeatures("extras", extras, b.innings, !!s.ended),
+    },
+    {
+      id: "dots",
+      group: "dots",
+      overlap: ["dots"],
+      text: s.legal
+        ? dots +
+          " dot balls, " +
+          Math.round((100 * dots) / s.legal) +
+          "% of legal deliveries"
+        : "No legal deliveries were bowled",
+      features: highlightFeatures("dots", dots, b.innings, !!s.ended),
+    },
   ];
-  if (second && (second.runs || second.balls))
+  if (second && second.runs && second.name !== top.name)
     items.push({
       id: "second",
       group: "batting:" + second.name,
+      overlap: ["bat:" + second.name],
       text: second.name + " made " + second.runs + " off " + second.balls,
       features: highlightFeatures("second", second.runs, b.innings, !!s.ended),
     });
@@ -890,6 +1049,7 @@ export function highlightCandidates(
     items.push({
       id: "all-out",
       group: "outcome",
+      overlap: ["outcome", "wickets"],
       text: battingTeam(b.innings) + " were bowled out for " + s.runs,
       features: highlightFeatures("all-out", s.runs, b.innings, !!s.ended),
     });
@@ -899,11 +1059,10 @@ export function highlightCandidates(
       items.push({
         id: "chase-win",
         group: "outcome",
+        overlap: ["outcome"],
         text:
           battingTeam(b.innings) +
-          " chased " +
-          target +
-          " with " +
+          " complete the chase with " +
           Math.max(0, 120 - s.legal) +
           " balls remaining",
         features: highlightFeatures("outcome", target, b.innings, !!s.ended),
@@ -912,29 +1071,31 @@ export function highlightCandidates(
       items.push({
         id: "tie",
         group: "outcome",
-        text: "Scores tied at " + s.runs,
+        overlap: ["outcome"],
+        text: "The match is tied",
         features: highlightFeatures("outcome", s.runs, b.innings, !!s.ended),
       });
-    else
+    else {
+      const margin = s.first.runs - s.runs;
       items.push({
         id: "chase-loss",
         group: "outcome",
+        overlap: ["outcome"],
         text:
-          battingTeam(b.innings) +
-          " finished " +
-          s.runs +
-          "/" +
-          s.wickets +
-          ", short of " +
-          target,
-        features: highlightFeatures("outcome", target, b.innings, !!s.ended),
+          bowlingTeam(b.innings) +
+          " win by " +
+          margin +
+          " run" +
+          (margin === 1 ? "" : "s"),
+        features: highlightFeatures("outcome", margin, b.innings, !!s.ended),
       });
+    }
   } else {
     items.push({
       id: "target",
       group: "outcome",
-      text:
-        bowlingTeam(b.innings) + " will need " + (s.runs + 1) + " to win",
+      overlap: ["outcome"],
+      text: bowlingTeam(b.innings) + " will need " + (s.runs + 1) + " to win",
       features: highlightFeatures("outcome", s.runs + 1, b.innings, !!s.ended),
     });
   }
@@ -943,6 +1104,7 @@ export function highlightCandidates(
       items.push({
         id: "hundred-" + player.name,
         group: "batting:" + player.name,
+        overlap: ["bat:" + player.name],
         text:
           player.name +
           " scored a hundred, " +
@@ -955,110 +1117,132 @@ export function highlightCandidates(
       items.push({
         id: "fifty-" + player.name,
         group: "batting:" + player.name,
+        overlap: ["bat:" + player.name],
         text:
           player.name + " scored fifty, " + player.runs + " off " + player.balls,
         features: highlightFeatures("fifty", player.runs, b.innings, !!s.ended),
       });
   }
-  if (balls.length) {
-    const bowling = new Map<string, { runs: number; wickets: number }>();
-    for (const item of balls) {
-      const row = bowling.get(item.bowler) ?? { runs: 0, wickets: 0 };
-      row.runs += item.runs;
-      if (resultKey(item.result) === "W") row.wickets++;
-      bowling.set(item.bowler, row);
-    }
-    const best = [...bowling.entries()].sort(
-      (a, c) => c[1].wickets - a[1].wickets || a[1].runs - c[1].runs,
-    )[0];
-    if (best && best[1].wickets)
-      items.push({
-        id: "bowling",
-        group: "bowling",
-        text:
-          best[0] +
-          " took " +
-          best[1].wickets +
-          " wicket" +
-          (best[1].wickets === 1 ? "" : "s") +
-          " for " +
-          best[1].runs,
-        features: highlightFeatures(
-          "bowling",
-          best[1].wickets,
-          b.innings,
-          !!s.ended,
-        ),
-      });
-    const power = balls.filter((item) => item.over <= 6);
-    if (power.length) {
+  const bowlingFigures = s.bowling
+    ? Object.entries(s.bowling)
+    : (() => {
+        const bowling = new Map<string, { runs: number; wickets: number }>();
+        for (const item of balls) {
+          const row = bowling.get(item.bowler) ?? { runs: 0, wickets: 0 };
+          row.runs += item.runs;
+          if (resultKey(item.result) === "W") row.wickets++;
+          bowling.set(item.bowler, row);
+        }
+        return [...bowling.entries()];
+      })();
+  const best = [...bowlingFigures].sort(
+    (a, c) => c[1].wickets - a[1].wickets || a[1].runs - c[1].runs,
+  )[0];
+  if (best && best[1].wickets)
+    items.push({
+      id: "bowling",
+      group: "bowling",
+      overlap: ["bowling"],
+      text:
+        best[0] +
+        " took " +
+        best[1].wickets +
+        " wicket" +
+        (best[1].wickets === 1 ? "" : "s") +
+        " for " +
+        best[1].runs +
+        " runs",
+      features: highlightFeatures(
+        "bowling",
+        best[1].wickets,
+        b.innings,
+        !!s.ended,
+      ),
+    });
+  const powerplay =
+    s.powerplay ??
+    (() => {
+      const power = balls.filter((item) => item.over <= 6);
       const lastPower = [...power].reverse().find((item) => item.state);
-      if (lastPower?.state)
-        items.push({
-          id: "powerplay",
-          group: "powerplay",
-          text:
-            "Powerplay: " +
-            lastPower.state.runs +
-            "/" +
-            lastPower.state.wickets,
-          features: highlightFeatures(
-            "powerplay",
-            lastPower.state.runs,
-            b.innings,
-            !!s.ended,
-          ),
-        });
-    }
-    const death = balls.filter((item) => item.over >= 16);
-    if (death.length) {
-      const deathRuns = death.reduce((n, item) => n + item.runs, 0);
-      items.push({
-        id: "death",
-        group: "death",
-        text: deathRuns + " runs came in the death overs",
-        features: highlightFeatures("death", deathRuns, b.innings, !!s.ended),
-      });
-    }
-    let bestStand = 0;
+      return lastPower?.state
+        ? { runs: lastPower.state.runs, wickets: lastPower.state.wickets }
+        : null;
+    })();
+  if (powerplay && (powerplay.runs > 0 || s.runs > 0))
+    items.push({
+      id: "powerplay",
+      group: "powerplay",
+      overlap: ["powerplay"],
+      text:
+        battingTeam(b.innings) +
+        " add " +
+        powerplay.runs +
+        " runs during the powerplay",
+      features: highlightFeatures(
+        "powerplay",
+        powerplay.runs,
+        b.innings,
+        !!s.ended,
+      ),
+    });
+  const deathRuns =
+    s.deathRuns ??
+    balls
+      .filter((item) => item.over >= 16)
+      .reduce((n, item) => n + item.runs, 0);
+  if ((s.legal > 90 || balls.some((item) => item.over >= 16)) && deathRuns > 0)
+    items.push({
+      id: "death",
+      group: "death",
+      overlap: ["death"],
+      text: deathRuns + " runs came in the death overs",
+      features: highlightFeatures("death", deathRuns, b.innings, !!s.ended),
+    });
+  let bestStand = s.bestPartnership ?? 0;
+  if (!bestStand && balls.length) {
     let current = 0;
     for (const item of balls) {
       current += item.runs;
       if (current > bestStand) bestStand = current;
       if (resultKey(item.result) === "W") current = 0;
     }
-    if (bestStand >= 30)
-      items.push({
-        id: "partnership",
-        group: "partnership",
-        text: "Best partnership of the innings: " + bestStand + " runs",
-        features: highlightFeatures(
-          "partnership",
-          bestStand,
-          b.innings,
-          !!s.ended,
-        ),
-      });
-    let collapse = 0;
+  }
+  if (bestStand >= 30)
+    items.push({
+      id: "partnership",
+      group: "partnership",
+      overlap: ["partnership"],
+      text: "Best partnership of the innings: " + bestStand + " runs",
+      features: highlightFeatures(
+        "partnership",
+        bestStand,
+        b.innings,
+        !!s.ended,
+      ),
+    });
+  let collapse = s.maxCollapse ?? 0;
+  if (!collapse && balls.length) {
     let windowWickets = 0;
     const recentLegal: string[] = [];
     for (const item of balls) {
+      if (!item.legal) continue;
+      recentLegal.push(resultKey(item.result));
       if (resultKey(item.result) === "W") windowWickets++;
-      if (item.legal) recentLegal.push(resultKey(item.result));
       if (recentLegal.length > 12) {
         const removed = recentLegal.shift();
         if (removed === "W") windowWickets--;
       }
       collapse = Math.max(collapse, windowWickets);
     }
-    if (collapse >= 3)
-      items.push({
-        id: "collapse",
-        group: "collapse",
-        text: collapse + " wickets fell in a short spell",
-        features: highlightFeatures("collapse", collapse, b.innings, !!s.ended),
-      });
   }
+  if (collapse >= 3)
+    items.push({
+      id: "collapse",
+      group: "collapse",
+      overlap: ["collapse", "wickets"],
+      text: collapse + " wickets fell in a short spell",
+      features: highlightFeatures("collapse", collapse, b.innings, !!s.ended),
+    });
   return items;
 }
 
@@ -1087,16 +1271,18 @@ export function preferredHighlightIds(
       else if (item.id === "boundaries") score = 30 + value / 2;
       else if (item.id === "wickets") score = 28 + value;
       else if (item.id === "second") score = 26 + value / 5;
+      else if (item.id === "extras") score = 22;
+      else if (item.id === "dots") score = 20;
       else score = 10;
-      return { id: item.id, group: item.group, score };
+      return { id: item.id, group: item.group, overlap: item.overlap, score };
     })
     .sort((a, c) => c.score - a.score || a.id.localeCompare(c.id));
   const picked: string[] = [];
-  const groups = new Set<string>();
+  const used = new Set<string>();
   for (const item of ranked) {
-    if (groups.has(item.group)) continue;
+    if (item.overlap.some((key) => used.has(key))) continue;
     picked.push(item.id);
-    groups.add(item.group);
+    item.overlap.forEach((key) => used.add(key));
     if (picked.length === 3) break;
   }
   return picked;
@@ -1106,12 +1292,16 @@ export function selectDiverseHighlights(
   ranked: HighlightCandidate[],
 ): HighlightCandidate[] {
   const picked: HighlightCandidate[] = [];
-  const groups = new Set<string>();
+  const used = new Set<string>();
   const texts = new Set<string>();
   for (const candidate of ranked) {
-    if (groups.has(candidate.group) || texts.has(candidate.text)) continue;
+    if (
+      texts.has(candidate.text) ||
+      candidate.overlap.some((key) => used.has(key))
+    )
+      continue;
     picked.push(candidate);
-    groups.add(candidate.group);
+    candidate.overlap.forEach((key) => used.add(key));
     texts.add(candidate.text);
     if (picked.length === 3) break;
   }
