@@ -1,0 +1,22 @@
+{
+  "commentary": {
+    "model": "krikbuzz-commentary-ranker-v1",
+    "trainExamples": 1440,
+    "heldOutExamples": 360,
+    "trainAccuracy": 1,
+    "heldOutAccuracy": 1
+  },
+  "highlights": {
+    "model": "krikbuzz-highlight-ranker-v1",
+    "trainInnings": 192,
+    "heldOutInnings": 48,
+    "train": {
+      "exactMatch": 0.9739583333333334,
+      "meanOverlap": 0.9913194444444442
+    },
+    "heldOut": {
+      "exactMatch": 1,
+      "meanOverlap": 1
+    }
+  }
+}
